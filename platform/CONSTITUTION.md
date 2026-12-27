@@ -1,9 +1,9 @@
 # Constitución de NexoLaboral Platform
 
-**Versión:** 0.1.0 (fundacional)  
+**Versión:** 0.1.1
 **Fecha:** 2026-12-27  
 **Propietario:** Alex Campos Velazquez (`@acamposve`)  
-**Estado:** propuesta abierta en el PR #1; requiere revisión y merge manual del propietario.
+**Estado:** vigente tras el merge del PR #1. Las decisiones de implementación F0 se registran en [docs/adr/](docs/adr/README.md) y se proponen en el PR #2.
 
 ---
 
@@ -387,7 +387,7 @@ línea.
 ## 10. Gobierno de decisiones
 
 - Las decisiones de arquitectura, seguridad, tenancy, identidad, flags, datos y despliegue se
-  registran como ADR en `docs/adr/` (a crear en un PR posterior) con contexto, decisión y
+  registran como ADR en [docs/adr/](docs/adr/README.md) con contexto, decisión y
   consecuencias.
 - El propietario aprueba o rechaza. Un agente puede proponer, nunca aprobar.
 - Las decisiones abiertas se listan en el documento correspondiente y bloquean sólo el trabajo que
@@ -438,3 +438,4 @@ No se resuelven en este PR:
 | Versión | Fecha | Cambio |
 |---|---|---|
 | 0.1.0 | 2026-12-27 | Documento fundacional del repositorio y del PR #1 |
+| 0.1.1 | 2026-12-27 | Enlaces a los ADR fundacionales y estado actualizado tras el merge del PR #1 |

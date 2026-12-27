@@ -3,7 +3,7 @@
 **Fecha:** 2026-12-27  
 **Alcance:** Ávila ERP, BP Laboral y Convenciones, ubicados en `~/projects`  
 **Propietario:** Alex Campos Velazquez (`@acamposve`)  
-**Estado:** evidencia para revisión del PR #1; no modifica los repositorios auditados.
+**Estado:** evidencia de la auditoría fundacional (PR #1, mergeado); no modifica los repositorios auditados.
 
 ---
 

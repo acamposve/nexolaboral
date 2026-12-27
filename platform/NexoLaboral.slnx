@@ -1,0 +1,9 @@
+<Solution>
+  <Folder Name="/src/" />
+  <Folder Name="/src/platform-api/">
+    <Project Path="src/platform-api/NexoLaboral.Platform.Api.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/NexoLaboral.Platform.Api.Tests/NexoLaboral.Platform.Api.Tests.csproj" />
+  </Folder>
+</Solution>
