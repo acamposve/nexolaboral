@@ -9,9 +9,12 @@ info:
       `POST /v1/entitlements/evaluate` usa un service token cuyo payload firmado contiene
       `app` y `tid`; el cuerpo no acepta `tenant_id` ni `app`.
     - La evaluación es de sólo lectura. Los endpoints administrativos de planes,
-      entitlements, flags y kill switches no existen todavía.
+      entitlements, flags y kill switches están bajo `/v1/admin` y exigen un operator token
+      con scope `platform.admin`; el log append-only se consulta con `platform.audit.read`.
     - Denegación por defecto: toda ruta exige autenticación salvo salud y versión.
     - El service token es un puente temporal de F0 (ADR-001), no identidad de usuario final.
+    - El operator token `op1.*` es un puente administrativo temporal de F0.1; los scopes se
+      verifican en el backend y será reemplazado por OIDC (ADR-001).
 servers:
   - url: http://localhost:5080
     description: Desarrollo local
@@ -125,6 +128,682 @@ paths:
             application/problem+json:
               schema:
                 $ref: "#/components/schemas/ProblemDetails"
+  /v1/catalogs/countries:
+    get:
+      tags: [Catalogs]
+      summary: Listar países de referencia
+      operationId: listCatalogCountries
+      security:
+        - serviceToken: []
+        - operatorToken: []
+      responses:
+        "200":
+          description: Países ordenados por nombre.
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/CountryDto"
+        "401":
+          description: Token ausente o inválido.
+        "503":
+          description: Base no disponible.
+  /v1/catalogs/countries/{countryId}/states:
+    get:
+      tags: [Catalogs]
+      summary: Listar estados de un país
+      operationId: listCatalogStates
+      security:
+        - serviceToken: []
+        - operatorToken: []
+      parameters:
+        - name: countryId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: Estados ordenados por nombre.
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/StateDto"
+        "401":
+          description: Token ausente o inválido.
+        "404":
+          description: El país no existe en el catálogo.
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetails"
+        "503":
+          description: Base no disponible.
+  /v1/catalogs/states/{stateId}/municipalities:
+    get:
+      tags: [Catalogs]
+      summary: Listar municipios de un estado
+      operationId: listCatalogMunicipalities
+      security:
+        - serviceToken: []
+        - operatorToken: []
+      parameters:
+        - name: stateId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: Municipios ordenados por nombre.
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/MunicipalityDto"
+        "401":
+          description: Token ausente o inválido.
+        "404":
+          description: El estado no existe en el catálogo.
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetails"
+        "503":
+          description: Base no disponible.
+  /v1/catalogs/currencies:
+    get:
+      tags: [Catalogs]
+      summary: Listar monedas de referencia
+      operationId: listCatalogCurrencies
+      security:
+        - serviceToken: []
+        - operatorToken: []
+      responses:
+        "200":
+          description: Monedas ordenadas por código ISO.
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/CurrencyDto"
+        "401":
+          description: Token ausente o inválido.
+        "503":
+          description: Base no disponible.
+  /v1/admin/apps:
+    get:
+      tags: [Admin]
+      summary: Listar apps registradas
+      operationId: adminListApps
+      security:
+        - operatorToken: []
+      responses:
+        "200":
+          description: Apps registradas.
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/AdminAppDto"
+        "401":
+          description: Token ausente o inválido.
+        "403":
+          description: Scope platform.admin requerido.
+        "503":
+          description: Base administrativa no disponible.
+  /v1/admin/kill-switches:
+    get:
+      tags: [Admin]
+      summary: Listar kill switches globales
+      operationId: adminListKillSwitches
+      security:
+        - operatorToken: []
+      responses:
+        "200":
+          description: Kill switches.
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/AdminKillSwitchDto"
+        "401":
+          description: Token ausente o inválido.
+        "403":
+          description: Scope platform.admin requerido.
+        "503":
+          description: Base administrativa no disponible.
+  /v1/admin/tenants:
+    get:
+      tags: [Admin]
+      summary: Listar tenants y mapeos de apps
+      operationId: adminListTenants
+      security:
+        - operatorToken: []
+      responses:
+        "200":
+          description: Tenants con sus apps mapeadas.
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/AdminTenantDto"
+        "401":
+          description: Token ausente o inválido.
+        "403":
+          description: Scope platform.admin requerido.
+        "503":
+          description: Base administrativa no disponible.
+    post:
+      tags: [Admin]
+      summary: Registrar un tenant
+      operationId: adminCreateTenant
+      security:
+        - operatorToken: []
+      parameters:
+        - $ref: "#/components/parameters/CorrelationId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateTenantRequest"
+      responses:
+        "201":
+          description: Tenant creado.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AdminTenantDto"
+        "400":
+          description: Request inválido.
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetails"
+        "401":
+          description: Token ausente o inválido.
+        "403":
+          description: Scope platform.admin requerido.
+        "404":
+          description: Plan no encontrado.
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetails"
+        "409":
+          description: Conflicto de unicidad.
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetails"
+        "503":
+          description: Base administrativa no disponible.
+  /v1/admin/tenants/{tenantId}:
+    patch:
+      tags: [Admin]
+      summary: Actualizar nombre, estado o plan de un tenant
+      operationId: adminUpdateTenant
+      security:
+        - operatorToken: []
+      parameters:
+        - name: tenantId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - $ref: "#/components/parameters/CorrelationId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/UpdateTenantRequest"
+      responses:
+        "200":
+          description: Tenant actualizado.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AdminTenantDto"
+        "400":
+          description: Request inválido.
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetails"
+        "401":
+          description: Token ausente o inválido.
+        "403":
+          description: Scope platform.admin requerido.
+        "404":
+          description: Tenant o plan no encontrado.
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetails"
+        "503":
+          description: Base administrativa no disponible.
+  /v1/admin/tenants/{tenantId}/apps/{appKey}:
+    put:
+      tags: [Admin]
+      summary: Crear o actualizar un mapeo tenant_apps
+      operationId: adminUpsertTenantApp
+      security:
+        - operatorToken: []
+      parameters:
+        - name: tenantId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - name: appKey
+          in: path
+          required: true
+          schema:
+            type: string
+        - $ref: "#/components/parameters/CorrelationId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/UpsertTenantAppRequest"
+      responses:
+        "200":
+          description: Mapeo creado o actualizado.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AdminTenantAppDto"
+        "400":
+          description: Request inválido.
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetails"
+        "401":
+          description: Token ausente o inválido.
+        "403":
+          description: Scope platform.admin requerido.
+        "404":
+          description: Tenant o app no encontrado.
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetails"
+        "409":
+          description: El external_tenant_ref ya está usado por otro tenant de la app.
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetails"
+        "503":
+          description: Base administrativa no disponible.
+  /v1/admin/plans:
+    post:
+      tags: [Admin]
+      summary: Crear o actualizar un plan
+      operationId: adminUpsertPlan
+      security:
+        - operatorToken: []
+      parameters:
+        - $ref: "#/components/parameters/CorrelationId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/UpsertPlanRequest"
+      responses:
+        "200":
+          description: Plan creado o actualizado.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AdminPlanDto"
+        "400":
+          description: Request inválido.
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetails"
+        "401":
+          description: Token ausente o inválido.
+        "403":
+          description: Scope platform.admin requerido.
+        "503":
+          description: Base administrativa no disponible.
+  /v1/admin/features:
+    post:
+      tags: [Admin]
+      summary: Crear o actualizar una definición de feature
+      operationId: adminUpsertFeature
+      security:
+        - operatorToken: []
+      parameters:
+        - $ref: "#/components/parameters/CorrelationId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/UpsertFeatureRequest"
+      responses:
+        "200":
+          description: Feature creada o actualizada.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AdminFeatureDefinitionDto"
+        "400":
+          description: Request inválido.
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetails"
+        "401":
+          description: Token ausente o inválido.
+        "403":
+          description: Scope platform.admin requerido.
+        "404":
+          description: App no encontrada.
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetails"
+        "503":
+          description: Base administrativa no disponible.
+  /v1/admin/plans/{planCode}/entitlements/{capabilityKey}:
+    put:
+      tags: [Admin]
+      summary: Conceder o revocar una capability en un plan
+      operationId: adminSetPlanEntitlement
+      security:
+        - operatorToken: []
+      parameters:
+        - name: planCode
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: capabilityKey
+          in: path
+          required: true
+          schema:
+            type: string
+        - $ref: "#/components/parameters/CorrelationId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SetPlanEntitlementRequest"
+      responses:
+        "200":
+          description: Entitlement de plan actualizado.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AdminPlanEntitlementDto"
+        "400":
+          description: Request inválido.
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetails"
+        "401":
+          description: Token ausente o inválido.
+        "403":
+          description: Scope platform.admin requerido.
+        "404":
+          description: Plan o feature no encontrado.
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetails"
+        "503":
+          description: Base administrativa no disponible.
+  /v1/admin/tenants/{tenantId}/features:
+    get:
+      tags: [Admin]
+      summary: Ver features, flags y fuentes efectivas de un tenant
+      operationId: adminListTenantFeatures
+      security:
+        - operatorToken: []
+      parameters:
+        - name: tenantId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: Features del tenant con decisión efectiva, fuente y vigencia.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AdminTenantFeaturesResponse"
+        "401":
+          description: Token ausente o inválido.
+        "403":
+          description: Scope platform.admin requerido.
+        "404":
+          description: Tenant no encontrado.
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetails"
+        "503":
+          description: Base administrativa no disponible.
+  /v1/admin/tenants/{tenantId}/entitlements/{capabilityKey}:
+    put:
+      tags: [Admin]
+      summary: Crear o actualizar la concesión de una capability para un tenant
+      operationId: adminUpsertTenantEntitlement
+      security:
+        - operatorToken: []
+      parameters:
+        - name: tenantId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - name: capabilityKey
+          in: path
+          required: true
+          schema:
+            type: string
+        - $ref: "#/components/parameters/CorrelationId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/UpsertTenantEntitlementRequest"
+      responses:
+        "200":
+          description: Concesión del tenant actualizada.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AdminTenantEntitlementDto"
+        "400":
+          description: Request inválido.
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetails"
+        "401":
+          description: Token ausente o inválido.
+        "403":
+          description: Scope platform.admin requerido.
+        "404":
+          description: Tenant o feature no encontrado.
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetails"
+        "503":
+          description: Base administrativa no disponible.
+  /v1/admin/tenants/{tenantId}/flags/{featureKey}:
+    put:
+      tags: [Admin]
+      summary: Crear o actualizar el feature flag de un tenant
+      operationId: adminUpsertTenantFeatureFlag
+      security:
+        - operatorToken: []
+      parameters:
+        - name: tenantId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - name: featureKey
+          in: path
+          required: true
+          schema:
+            type: string
+        - $ref: "#/components/parameters/CorrelationId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/UpsertTenantFeatureFlagRequest"
+      responses:
+        "200":
+          description: Override de feature flag actualizado.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AdminTenantFeatureFlagDto"
+        "400":
+          description: Request inválido.
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetails"
+        "401":
+          description: Token ausente o inválido.
+        "403":
+          description: Scope platform.admin requerido.
+        "404":
+          description: Tenant o feature no encontrado.
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetails"
+        "503":
+          description: Base administrativa no disponible.
+  /v1/admin/kill-switches/{key}:
+    put:
+      tags: [Admin]
+      summary: Crear o actualizar un kill switch global
+      operationId: adminUpsertKillSwitch
+      security:
+        - operatorToken: []
+      parameters:
+        - name: key
+          in: path
+          required: true
+          schema:
+            type: string
+            examples: ["*", "avila", "avila.sales.invoice.issue"]
+        - $ref: "#/components/parameters/CorrelationId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/UpsertKillSwitchRequest"
+      responses:
+        "200":
+          description: Kill switch actualizado.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AdminKillSwitchDto"
+        "400":
+          description: Request inválido.
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetails"
+        "401":
+          description: Token ausente o inválido.
+        "403":
+          description: Scope platform.admin requerido.
+        "503":
+          description: Base administrativa no disponible.
+  /v1/admin/changes:
+    get:
+      tags: [Audit]
+      summary: Consultar el log append-only de cambios
+      operationId: adminListChanges
+      security:
+        - operatorToken: []
+      parameters:
+        - name: tenantId
+          in: query
+          required: false
+          schema:
+            type: string
+            format: uuid
+        - name: appKey
+          in: query
+          required: false
+          schema:
+            type: string
+        - name: correlationId
+          in: query
+          required: false
+          schema:
+            type: string
+        - name: limit
+          in: query
+          required: false
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 500
+            default: 100
+      responses:
+        "200":
+          description: Cambios ordenados del más reciente al más antiguo.
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/AdminAuditChangeDto"
+        "400":
+          description: Límite inválido.
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetails"
+        "401":
+          description: Token ausente o inválido.
+        "403":
+          description: Scope platform.audit.read requerido.
+        "503":
+          description: Base de auditoría no disponible.
 components:
   securitySchemes:
     serviceToken:
@@ -135,6 +814,25 @@ components:
         Token HMAC-SHA256 temporal de F0 con payload `{app, tid, iat, exp, jti}`.
         El tenant y la app se leen del token verificado. El bridge será reemplazado por
         OAuth2 client credentials del proveedor OIDC propio (ADR-001).
+    operatorToken:
+      type: http
+      scheme: bearer
+      bearerFormat: PlatformOperatorToken op1
+      description: |
+        Token HMAC-SHA256 temporal de F0.1 con payload `{sub, scp, iat, exp, jti}`. Los scopes
+        se verifican en el backend (`platform.admin`, `platform.audit.read`). Es un puente de
+        operador, no identidad de usuario final, y será reemplazado por OIDC (ADR-001).
+  parameters:
+    CorrelationId:
+      name: X-Correlation-ID
+      in: header
+      required: false
+      description: |
+        Correlación de la operación. Si falta o no es segura, el middleware genera una; el valor
+        efectivo se devuelve en el mismo header y se persiste en la fila de auditoría.
+      schema:
+        type: string
+        maxLength: 128
   schemas:
     HealthResponse:
       type: object
@@ -252,3 +950,353 @@ components:
           description: Código estable de la plataforma; también aparece como extensión.
         instance:
           type: string
+    CountryDto:
+      type: object
+      additionalProperties: false
+      required: [id, code, name, isActive]
+      properties:
+        id: { type: string, format: uuid }
+        code: { type: string, examples: ["VE"] }
+        name: { type: string }
+        isActive: { type: boolean }
+    StateDto:
+      type: object
+      additionalProperties: false
+      required: [id, countryId, code, name, isActive]
+      properties:
+        id: { type: string, format: uuid }
+        countryId: { type: string, format: uuid }
+        code:
+          type: [string, "null"]
+        name: { type: string }
+        isActive: { type: boolean }
+    MunicipalityDto:
+      type: object
+      additionalProperties: false
+      required: [id, stateId, name, isActive]
+      properties:
+        id: { type: string, format: uuid }
+        stateId: { type: string, format: uuid }
+        name: { type: string }
+        isActive: { type: boolean }
+    CurrencyDto:
+      type: object
+      additionalProperties: false
+      required: [code, numericCode, name, minorUnits, isActive]
+      properties:
+        code: { type: string, examples: ["VES"] }
+        numericCode:
+          type: [string, "null"]
+        name: { type: string }
+        minorUnits: { type: integer, minimum: 0, maximum: 4 }
+        isActive: { type: boolean }
+    AdminAppDto:
+      type: object
+      additionalProperties: false
+      required: [id, key, name, status]
+      properties:
+        id: { type: string, format: uuid }
+        key: { type: string }
+        name: { type: string }
+        status: { type: string }
+    AdminTenantAppDto:
+      type: object
+      additionalProperties: false
+      required: [appId, appKey, appName, externalTenantRef, status, createdAt, updatedAt]
+      properties:
+        appId: { type: string, format: uuid }
+        appKey: { type: string }
+        appName: { type: string }
+        externalTenantRef: { type: string }
+        status: { type: string }
+        createdAt: { type: string, format: date-time }
+        updatedAt: { type: string, format: date-time }
+    AdminTenantDto:
+      type: object
+      additionalProperties: false
+      required: [id, name, status, planCode, createdAt, updatedAt, apps]
+      properties:
+        id: { type: string, format: uuid }
+        name: { type: string }
+        status: { type: string }
+        planCode:
+          type: [string, "null"]
+        createdAt: { type: string, format: date-time }
+        updatedAt: { type: string, format: date-time }
+        apps:
+          type: array
+          items:
+            $ref: "#/components/schemas/AdminTenantAppDto"
+    AdminPlanDto:
+      type: object
+      additionalProperties: false
+      required: [code, name, status]
+      properties:
+        code: { type: string }
+        name: { type: string }
+        status: { type: string }
+    AdminFeatureDefinitionDto:
+      type: object
+      additionalProperties: false
+      required: [key, appKey, name, description, defaultEnabled]
+      properties:
+        key: { type: string }
+        appKey: { type: string }
+        name: { type: string }
+        description:
+          type: [string, "null"]
+        defaultEnabled: { type: boolean }
+    AdminTenantEntitlementDto:
+      type: object
+      additionalProperties: false
+      required: [tenantId, capabilityKey, status, effectiveFrom, expiresAt, source, reason]
+      properties:
+        tenantId: { type: string, format: uuid }
+        capabilityKey: { type: string }
+        status: { type: string }
+        effectiveFrom: { type: string, format: date-time }
+        expiresAt:
+          type: [string, "null"]
+          format: date-time
+        source:
+          type: [string, "null"]
+        reason:
+          type: [string, "null"]
+    AdminTenantFeatureFlagDto:
+      type: object
+      additionalProperties: false
+      required: [tenantId, featureKey, enabled, effectiveFrom, expiresAt, reason]
+      properties:
+        tenantId: { type: string, format: uuid }
+        featureKey: { type: string }
+        enabled: { type: boolean }
+        effectiveFrom: { type: string, format: date-time }
+        expiresAt:
+          type: [string, "null"]
+          format: date-time
+        reason:
+          type: [string, "null"]
+    AdminPlanEntitlementDto:
+      type: object
+      additionalProperties: false
+      required: [planCode, capabilityKey, granted]
+      properties:
+        planCode: { type: string }
+        capabilityKey: { type: string }
+        granted: { type: boolean }
+    AdminKillSwitchDto:
+      type: object
+      additionalProperties: false
+      required: [key, enabled, reason, updatedAt]
+      properties:
+        key: { type: string }
+        enabled: { type: boolean }
+        reason:
+          type: [string, "null"]
+        updatedAt: { type: string, format: date-time }
+    AdminTenantFeatureDto:
+      type: object
+      additionalProperties: false
+      required:
+        - featureKey
+        - featureName
+        - appKey
+        - appName
+        - defaultEnabled
+        - planEntitled
+        - tenantEntitlementStatus
+        - tenantEntitlementEffectiveFrom
+        - tenantEntitlementExpiresAt
+        - tenantFlagEnabled
+        - tenantFlagEffectiveFrom
+        - tenantFlagExpiresAt
+        - killSwitchKeys
+        - killSwitchActive
+        - allowed
+        - reason
+        - source
+      properties:
+        featureKey: { type: string }
+        featureName: { type: string }
+        appKey: { type: string }
+        appName: { type: string }
+        defaultEnabled: { type: boolean }
+        planEntitled: { type: boolean }
+        tenantEntitlementStatus:
+          type: [string, "null"]
+        tenantEntitlementEffectiveFrom:
+          type: [string, "null"]
+          format: date-time
+        tenantEntitlementExpiresAt:
+          type: [string, "null"]
+          format: date-time
+        tenantFlagEnabled:
+          type: [boolean, "null"]
+        tenantFlagEffectiveFrom:
+          type: [string, "null"]
+          format: date-time
+        tenantFlagExpiresAt:
+          type: [string, "null"]
+          format: date-time
+        killSwitchKeys:
+          type: array
+          items: { type: string }
+        killSwitchActive: { type: boolean }
+        allowed: { type: boolean }
+        reason: { type: string }
+        source: { type: string }
+    AdminTenantFeaturesResponse:
+      type: object
+      additionalProperties: false
+      required: [tenantId, tenantName, tenantStatus, planCode, features]
+      properties:
+        tenantId: { type: string, format: uuid }
+        tenantName: { type: string }
+        tenantStatus: { type: string }
+        planCode:
+          type: [string, "null"]
+        features:
+          type: array
+          items:
+            $ref: "#/components/schemas/AdminTenantFeatureDto"
+    AdminAuditChangeDto:
+      type: object
+      additionalProperties: false
+      required:
+        - id
+        - tenantId
+        - tenantName
+        - appId
+        - appKey
+        - capabilityKey
+        - changeType
+        - actorSubject
+        - actorUserId
+        - beforeState
+        - afterState
+        - reason
+        - correlationId
+        - occurredAt
+      properties:
+        id: { type: string, format: uuid }
+        tenantId:
+          type: [string, "null"]
+          format: uuid
+        tenantName:
+          type: [string, "null"]
+        appId:
+          type: [string, "null"]
+          format: uuid
+        appKey:
+          type: [string, "null"]
+        capabilityKey:
+          type: [string, "null"]
+        changeType: { type: string }
+        actorSubject:
+          type: [string, "null"]
+        actorUserId:
+          type: [string, "null"]
+          format: uuid
+        beforeState:
+          type: [object, "null"]
+          additionalProperties: true
+        afterState:
+          type: [object, "null"]
+          additionalProperties: true
+        reason:
+          type: [string, "null"]
+        correlationId:
+          type: [string, "null"]
+        occurredAt: { type: string, format: date-time }
+    CreateTenantRequest:
+      type: object
+      additionalProperties: false
+      required: [name]
+      properties:
+        name: { type: string }
+        planCode:
+          type: [string, "null"]
+        status:
+          type: [string, "null"]
+    UpdateTenantRequest:
+      type: object
+      additionalProperties: false
+      required: [name, status]
+      properties:
+        name: { type: string }
+        planCode:
+          type: [string, "null"]
+        status: { type: string }
+    UpsertTenantAppRequest:
+      type: object
+      additionalProperties: false
+      required: [externalTenantRef]
+      properties:
+        externalTenantRef: { type: string }
+        status:
+          type: [string, "null"]
+    UpsertPlanRequest:
+      type: object
+      additionalProperties: false
+      required: [code, name]
+      properties:
+        code: { type: string }
+        name: { type: string }
+        status:
+          type: [string, "null"]
+    UpsertFeatureRequest:
+      type: object
+      additionalProperties: false
+      required: [key, appKey, name]
+      properties:
+        key: { type: string }
+        appKey: { type: string }
+        name: { type: string }
+        description:
+          type: [string, "null"]
+        defaultEnabled:
+          type: [boolean, "null"]
+    SetPlanEntitlementRequest:
+      type: object
+      additionalProperties: false
+      required: [granted]
+      properties:
+        granted: { type: boolean }
+    UpsertTenantEntitlementRequest:
+      type: object
+      additionalProperties: false
+      required: [status]
+      properties:
+        status: { type: string }
+        source:
+          type: [string, "null"]
+        reason:
+          type: [string, "null"]
+        effectiveFrom:
+          type: [string, "null"]
+          format: date-time
+        expiresAt:
+          type: [string, "null"]
+          format: date-time
+    UpsertTenantFeatureFlagRequest:
+      type: object
+      additionalProperties: false
+      required: [enabled]
+      properties:
+        enabled: { type: boolean }
+        effectiveFrom:
+          type: [string, "null"]
+          format: date-time
+        expiresAt:
+          type: [string, "null"]
+          format: date-time
+        reason:
+          type: [string, "null"]
+    UpsertKillSwitchRequest:
+      type: object
+      additionalProperties: false
+      required: [enabled]
+      properties:
+        enabled: { type: boolean }
+        reason:
+          type: [string, "null"]

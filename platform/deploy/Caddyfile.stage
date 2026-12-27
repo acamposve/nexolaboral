@@ -9,7 +9,17 @@
 		-Server
 	}
 
-	reverse_proxy platform-api:8080 {
-		header_down -Server
+	redir /dashboard /dashboard/ 308
+
+	handle_path /dashboard/* {
+		reverse_proxy platform-dashboard:8080 {
+			header_down -Server
+		}
+	}
+
+	handle {
+		reverse_proxy platform-api:8080 {
+			header_down -Server
+		}
 	}
 }

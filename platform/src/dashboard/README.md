@@ -1,54 +1,59 @@
-# Shell / Dashboard (F0 placeholder)
+# Shell / Dashboard — MVP F0.1
 
-Esta carpeta reserva el lugar del shell y del dashboard. **No hay implementación de UI en F0.**
-La decisión de stack y las pantallas se trabajarán en una fase posterior; lo que sigue es el
-contrato que el shell deberá respetar.
+Aplicación React + Vite + TypeScript servida por nginx en `/dashboard/`. Es un shell de
+administración mínimo: **no lee bases de datos, no contiene lógica de dominio y no conoce
+credenciales de base**.
 
-## Frontera
+## Qué muestra
 
-- El shell gestiona tenants, mapeo de apps, planes, entitlements, flags, kill switches, salud y
-  auditoría. No edita datos de dominio.
-- Las apps se abren como aplicaciones federadas; el shell no replica sus reglas de negocio ni
-  almacena sus documentos.
-- El shell no lee bases de apps. Su única vía es el Platform API y los endpoints públicos de cada
-  app.
-- El Dashboard escribe intención; no puede decidir autorización. Toda capacidad se evalúa en el
-  backend/gateway y en el backend de la app.
+- Salud y versión anónimas de la API (`/health`, `/version`).
+- Listado de apps y tenants; los tenants incluyen sus mapeos `tenant_apps`.
+- Toggles por feature del tenant seleccionado, con:
+  - estado efectivo (`Permitido`/`Bloqueado`) y razón;
+  - fuente (`effective`, `kill_switch`, `plan_entitlement`, `tenant_feature_flag`, etc.);
+  - default de la definición, entitlement del plan, concesión del tenant;
+  - override del flag y su vigencia;
+  - kill switches activos.
 
-## Autenticación
+## Autenticación temporal
 
-- El objetivo es OIDC propio del proveedor de la plataforma (ADR-001), con MFA para roles
-  privilegiados y sesión revocable.
-- No se usan Supabase Auth ni tokens en `localStorage`. La cookie de sesión del shell es
-  `HttpOnly`, `Secure` y con `SameSite` adecuado.
-- Hasta que exista OIDC, no hay UI de administración funcional. El F0 sólo expone endpoints de
-  lectura y un service token para apps.
+El MVP usa un **operator token** `op1.*` con scope `platform.admin` (ADR-001). Se pega en el campo
+de acceso y se mantiene sólo en la memoria de la pestaña. No se usa `localStorage`,
+`sessionStorage`, IndexedDB ni cookies de JavaScript. El token no se incluye en el bundle.
 
-## Pantallas previstas
+Esto es un puente F0.1, no la autenticación definitiva. El target es OIDC propio con MFA y
+sesiones revocables. El token de servicio de una app (`v1.*`) no sirve para el dashboard.
 
-| Pantalla | Fuente | Estado F0 |
-|---|---|---|
-| Tenants y estado | `platform.tenants` vía API | Pendiente |
-| Apps y mapeo tenant↔app | `platform.tenant_apps` | Pendiente |
-| Planes y entitlements | `platform.plans` / `tenant_entitlements` | Pendiente |
-| Feature flags y kill switches | `platform.tenant_feature_flags` / `global_kill_switches` | Pendiente |
-| Auditoría de cambios | `platform.entitlement_changes` | Pendiente |
-| Salud y versión | `/health`, `/health/ready`, `/version` | Contrato disponible en F0 |
-| Soporte y acceso temporal | ADR pendiente | Pendiente |
+```bash
+PLATFORM_OPERATOR_TOKEN_SECRET=... \
+  python3 scripts/dev/mint-operator-token.py \
+    --subject acamposve --scope platform.admin
+```
 
-## Reglas de UI
+El dashboard llama únicamente al Platform API y no tiene acceso directo a PostgreSQL. Las
+escrituras de toggles usan `PUT /v1/admin/tenants/{id}/flags/{featureKey}` y generan un
+`X-Correlation-ID`; el backend resuelve el tenant y la autorización, y persiste la auditoría.
 
-- Default deny: una capacidad no se muestra como disponible si el estado efectivo del servidor no
-  lo confirma.
-- Mostrar la fuente del estado (plan, concesión, flag, kill switch) y no sólo un switch.
-- Las acciones de cambio requieren permiso, motivo y auditoría; no se edita JSON directamente.
-- No se usa Tailwind; el stack objetivo de las apps es React + Vite + MUI. La elección formal
-  del shell requiere un ADR de interfaz.
-- El shell no debe presentar el service token HMAC de F0. Ese token es sólo para backends.
+## Desarrollo
 
-## Criterio de salida para implementar
+```bash
+cd src/dashboard
+npm ci
+npm run dev     # http://localhost:5173/dashboard/
+npm test
+npm run build
+```
 
-1. ADR-001 aprobado y proveedor OIDC disponible.
-2. API administrativa de entitlements/flags con auditoría.
-3. Contrato de sesión y tenant resuelto en servidor.
-4. Pruebas de UI, accesibilidad y CSP.
+Vite proxea `/health`, `/version` y `/v1` a `http://127.0.0.1:5080`. En stage, Caddy sirve el
+dashboard bajo `/dashboard/` y enruta el resto al Platform API.
+
+## Límites
+
+- No hay login OIDC ni pantalla de sesión.
+- No hay edición de planes, features, tenants ni mapeos desde la UI; esas operaciones existen en el
+  API administrativo y se usarán en una fase posterior.
+- No hay panel de auditoría ni soporte.
+- No hay biblioteca de componentes (MUI) en este MVP; se usa CSS mínimo. La elección formal de UI
+  queda para un ADR posterior.
+- No se probó con navegadores reales ni con un dominio TLS; los tests cubren las funciones de
+  formato y el build de producción.

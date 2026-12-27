@@ -1,6 +1,6 @@
 # ADR-002 — Tenancy, mapeo de Convenciones y RLS/compensación de BP Laboral
 
-- **Estado:** Propuesto; requiere aprobación del propietario en el PR #2.
+- **Estado:** Aceptado (mergeado en el PR #2); addendum F0.1 en el PR #3.
 - **Fecha:** 2026-12-27
 - **Decisores:** Alex Campos Velazquez (`@acamposve`)
 - **Contexto relacionado:** CONSTITUTION.md §4; AUDIT_STAGE.md; COMMON_EXTRACTION_MATRIX.md.
@@ -92,6 +92,14 @@ requiere aprobación del propietario.
   filtra por el tenant resuelto; el acceso directo de una app no existe.
 - Los catálogos de referencia de país/estado/municipio/moneda son datos globales de referencia, no
   tablas de negocio compartidas. Se rigen por ADR-004.
+
+F0.1 agrega el rol `platform_admin` para la API administrativa. Las políticas RLS de las cuatro
+tablas tenant-scoped del control plane permiten `current_user = 'platform_admin'` **o** el
+`app.tenant_id` del rol lector. El rol `platform_app` sigue siendo sólo `SELECT` y no es miembro de
+`platform_admin`, por lo que no puede reclamar el acceso cross-tenant con un GUC. El writer de
+auditoría inserta en la misma transacción a través de `platform_audit_writer` (heredado por
+`platform_admin`); la lectura de auditoría usa `platform_auditor`. El detalle exacto de privilegios
+y conexiones está en [docs/DB_ROLES.md](../DB_ROLES.md).
 
 ### 5. Ciclo de vida y resolución
 

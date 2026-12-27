@@ -1,6 +1,6 @@
 # ADR-004 — Almacenamiento documental y catálogos de referencia en PostgreSQL
 
-- **Estado:** Propuesto; requiere aprobación del propietario en el PR #2.
+- **Estado:** Aceptado (mergeado en el PR #2); seed/API inicial de catálogos F0.1 en el PR #3.
 - **Fecha:** 2026-12-27
 - **Decisores:** Alex Campos Velazquez (`@acamposve`)
 - **Contexto relacionado:** CONSTITUTION.md §7; ADR-001; ADR-002; AUDIT_STAGE.md.
@@ -125,13 +125,16 @@ plataforma se resuelve por `platform.account_links` cuando se implemente.
 - No hay una dependencia nueva de Supabase; las integraciones existentes que aún usan Supabase
   deben retirarse antes de producción.
 
-## Implementación F0
+## Implementación F0 / F0.1
 
 - Migración `0002_reference_catalogs.sql`: `countries`, `states`, `municipalities`, `currencies`,
   con restricciones e índices; `platform_app` sólo tiene `SELECT`.
-- No se carga ningún catálogo, no se expone API de catálogos.
+- F0.1 agrega la migración idempotente `0004_reference_catalog_seed.sql` con una curaduría inicial
+  (4 países, 4 monedas, 24 entidades de primer nivel de Venezuela y 36 municipios de tres estados)
+  y endpoints de lectura `/v1/catalogs/...` con test de integración. No hay API de escritura de
+  catálogos ni censo completo.
 - No se implementa `app.documents`/`document_blobs` en ninguna app. El patrón anterior es la guía
-  para la implementación por aplicación; el reporte de riesgos de F0 lo marca como no ejecutado.
+  para la implementación por aplicación; el reporte de riesgos de F0.1 lo marca como no ejecutado.
 - No hay Supabase en dependencias, configuración ni compose de este repo.
 
 ## Seguimiento
