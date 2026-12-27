@@ -63,7 +63,7 @@ incorporar Chrome/Playwright al pipeline en esta fase.
 | Catálogos: censo completo | **No**; el seed es una curaduría inicial (4 países, 4 monedas, 24 estados de Venezuela y 36 municipios de tres estados) |
 | Integración de las apps con el control plane | **No ejecutada** |
 | Paginación por cursor, idempotencia de escrituras y deduplicación de reintentos | **No implementado** |
-| CI de GitHub Actions con los nuevos jobs | Workflow actualizado; resultado a verificar en el PR #3 |
+| CI de GitHub Actions con los nuevos jobs | 5 jobs en verde en el run `52119549161` (commit funcional `c143043`) |
 | Datos reales, PII o credenciales de clientes | **No utilizados** |
 
 ## 4. Modelo de roles y permisos
