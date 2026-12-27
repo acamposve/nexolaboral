@@ -8,6 +8,7 @@ bin/
 obj/
 node_modules/
 dist/
+TestResults/
 
 # IDE and OS
 .idea/

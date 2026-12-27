@@ -1,0 +1,21 @@
+.git
+.gitignore
+.dockerignore
+
+# Build output and local files
+**/bin
+**/obj
+**/node_modules
+**/TestResults
+
+# Never send local environment files to the Docker daemon
+**/.env
+**/.env.*
+
+# Not part of the platform-api image
+docs
+tests
+db
+deploy
+scripts
+src/dashboard

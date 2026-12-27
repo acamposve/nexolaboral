@@ -1,0 +1,254 @@
+openapi: 3.1.0
+info:
+  title: NexoLaboral Platform API
+  version: 0.1.0
+  description: |
+    Contrato mínimo de la fundación F0 del control plane.
+
+    - El tenant y la aplicación se resuelven SIEMPRE en el servidor. En esta fase el
+      `POST /v1/entitlements/evaluate` usa un service token cuyo payload firmado contiene
+      `app` y `tid`; el cuerpo no acepta `tenant_id` ni `app`.
+    - La evaluación es de sólo lectura. Los endpoints administrativos de planes,
+      entitlements, flags y kill switches no existen todavía.
+    - Denegación por defecto: toda ruta exige autenticación salvo salud y versión.
+    - El service token es un puente temporal de F0 (ADR-001), no identidad de usuario final.
+servers:
+  - url: http://localhost:5080
+    description: Desarrollo local
+paths:
+  /health:
+    get:
+      summary: Liveness
+      operationId: getHealth
+      security: []
+      responses:
+        "200":
+          description: El proceso está vivo.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/HealthResponse"
+  /health/live:
+    get:
+      summary: Liveness
+      operationId: getHealthLive
+      security: []
+      responses:
+        "200":
+          description: El proceso está vivo.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/HealthResponse"
+  /health/ready:
+    get:
+      summary: Readiness
+      operationId: getHealthReady
+      security: []
+      description: |
+        Comprueba que la base de plataforma sea alcanzable y que la migración del control
+        plane esté aplicada. Si falta la base o el esquema, responde 503.
+      responses:
+        "200":
+          description: Base alcanzable y esquema presente.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ReadinessResponse"
+        "503":
+          description: Base no configurada, inaccesible o esquema ausente.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ReadinessResponse"
+  /version:
+    get:
+      summary: Versión del servicio
+      operationId: getVersion
+      security: []
+      responses:
+        "200":
+          description: Metadatos de build.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/VersionResponse"
+  /v1/entitlements/evaluate:
+    post:
+      summary: Evaluar entitlements
+      operationId: evaluateEntitlements
+      description: |
+        Evalúa la cadena completa de ADR-003 para cada capability solicitada:
+
+        1. kill switch (`*`, app o capability);
+        2. estado del tenant;
+        3. entitlement del plan (techo);
+        4. concesión explícita del tenant;
+        5. definición de feature;
+        6. flag efectivo (default u override vigente);
+        7. denegación por defecto.
+
+        El orden de las decisiones es el de la lista de capabilities normalizada. Los keys
+        duplicados se colapsan. La evaluación no escribe en la base.
+      security:
+        - serviceToken: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/EvaluateEntitlementsRequest"
+      responses:
+        "200":
+          description: Decisión por capability.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/EvaluateEntitlementsResponse"
+        "400":
+          description: Request inválido (lista vacía, demasiados keys o key vacío).
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetails"
+        "401":
+          description: "Token ausente o inválido. La respuesta de challenge del middleware es vacía y lleva `WWW-Authenticate: Bearer`."
+        "403":
+          description: Tenant inexistente o app no mapeada al tenant.
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetails"
+        "503":
+          description: Base no configurada, inaccesible o error de persistencia; no se concede nada.
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetails"
+components:
+  securitySchemes:
+    serviceToken:
+      type: http
+      scheme: bearer
+      bearerFormat: PlatformServiceToken v1
+      description: |
+        Token HMAC-SHA256 temporal de F0 con payload `{app, tid, iat, exp, jti}`.
+        El tenant y la app se leen del token verificado. El bridge será reemplazado por
+        OAuth2 client credentials del proveedor OIDC propio (ADR-001).
+  schemas:
+    HealthResponse:
+      type: object
+      additionalProperties: false
+      required: [status, service]
+      properties:
+        status:
+          type: string
+          const: ok
+        service:
+          type: string
+          const: nexolaboral-platform-api
+    ReadinessResponse:
+      type: object
+      additionalProperties: false
+      required: [status, databaseAvailable, schemaReady, service]
+      properties:
+        status:
+          type: string
+          enum: [ready, not_ready]
+        databaseAvailable:
+          type: boolean
+        schemaReady:
+          type: boolean
+        service:
+          type: string
+          const: nexolaboral-platform-api
+    VersionResponse:
+      type: object
+      additionalProperties: false
+      required: [service, version, commit, environment]
+      properties:
+        service:
+          type: string
+          const: nexolaboral-platform-api
+        version:
+          type: string
+          examples: ["0.1.0"]
+        commit:
+          type: string
+          examples: ["unknown"]
+        environment:
+          type: string
+          examples: ["Development"]
+    EvaluateEntitlementsRequest:
+      type: object
+      additionalProperties: false
+      required: [capabilities]
+      properties:
+        capabilities:
+          type: array
+          minItems: 1
+          maxItems: 100
+          items:
+            type: string
+            minLength: 1
+            maxLength: 200
+          description: Claves de capability. No se acepta tenant_id ni app en el cuerpo.
+    EntitlementDecision:
+      type: object
+      additionalProperties: false
+      required: [capabilityKey, allowed, reason]
+      properties:
+        capabilityKey:
+          type: string
+        allowed:
+          type: boolean
+        reason:
+          type: string
+          enum:
+            - allowed
+            - kill_switch_active
+            - tenant_not_active
+            - plan_missing
+            - plan_entitlement_missing
+            - tenant_entitlement_missing
+            - tenant_entitlement_inactive
+            - feature_definition_missing
+            - feature_disabled
+            - evaluation_fact_missing
+    EvaluateEntitlementsResponse:
+      type: object
+      additionalProperties: false
+      required: [tenantId, appKey, evaluatedAt, decisions]
+      properties:
+        tenantId:
+          type: string
+          format: uuid
+          description: Tenant resuelto desde el service token.
+        appKey:
+          type: string
+          description: Aplicación resuelta desde el service token.
+        evaluatedAt:
+          type: string
+          format: date-time
+        decisions:
+          type: array
+          items:
+            $ref: "#/components/schemas/EntitlementDecision"
+    ProblemDetails:
+      type: object
+      required: [type, title, status]
+      properties:
+        type:
+          type: string
+          examples: ["urn:nexolaboral:problem:tenant_app_not_mapped"]
+        title:
+          type: string
+        status:
+          type: integer
+        detail:
+          type: string
+        code:
+          type: string
+          description: Código estable de la plataforma; también aparece como extensión.
+        instance:
+          type: string
