@@ -43,6 +43,7 @@ implementan en fases posteriores, cuando existan los ADR aprobados y la base de 
 | Compose con Caddy | API alcanzable a través del proxy; cabeceras de seguridad presentes y `Server` suprimido |
 | DataProtection | Key ring persistido en volumen; warning de directorio efímero eliminado |
 | OpenAPI | YAML parseado y validado con `openapi-spec-validator` (OpenAPI 3.1) |
+| CI de GitHub Actions | Workflow ejecutado en el PR #2: build/tests, migraciones sobre PostgreSQL 18 y validación del compose en verde |
 | Supabase | Sin dependencia ni configuración activa en `src/`, `deploy/`, `db/`, `tests/` ni `.github/`; sólo referencias contextuales en documentación |
 
 La prueba de RLS se ejecutó en `tenant_entitlements`; las demás tablas tenant-scoped usan el mismo
@@ -67,7 +68,6 @@ hizo con `platform_migrator`; no hay todavía un rol administrativo que escriba 
 | TLS automático con un dominio real | **No probado**; el compose se probó en HTTP `:80` |
 | Restauración de backup, HA, capacidad y carga | **No ejecutado** |
 | Escaneo de imagen/SBOM y análisis de dependencias en CI | **No ejecutado en F0** |
-| GitHub Actions | Workflow agregado; los comandos equivalentes se ejecutaron localmente; el resultado del PR #2 se consulta en GitHub |
 | Datos reales, PII o credenciales de clientes | **No utilizados** |
 
 ## 4. Limitaciones conocidas
