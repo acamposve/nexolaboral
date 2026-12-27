@@ -17,6 +17,9 @@ public static class PlatformClaimTypes
 {
     public const string AppKey = "platform:app_key";
     public const string TenantId = "platform:tenant_id";
+    public const string Subject = "platform:subject";
+    public const string Scope = "platform:scope";
+    public const string TokenType = "platform:token_type";
     public const string TokenId = "platform:token_id";
 }
 

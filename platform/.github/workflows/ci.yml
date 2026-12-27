@@ -21,8 +21,23 @@ jobs:
         run: dotnet restore NexoLaboral.slnx
       - name: Build
         run: dotnet build NexoLaboral.slnx -c Release --no-restore -warnaserror
-      - name: Test
-        run: dotnet test NexoLaboral.slnx -c Release --no-build --logger "console;verbosity=minimal"
+      - name: Check formatting
+        run: dotnet format NexoLaboral.slnx --verify-no-changes --verbosity minimal
+      - name: Unit tests
+        run: >-
+          dotnet test tests/NexoLaboral.Platform.Api.Tests/NexoLaboral.Platform.Api.Tests.csproj
+          -c Release --no-build --logger "console;verbosity=minimal"
+
+  integration-tests:
+    name: HTTP integration tests (PostgreSQL 18 roles)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: "10.0.x"
+      - name: Run integration tests with disposable PostgreSQL
+        run: ./scripts/test-integration.sh
 
   migrations:
     name: Apply SQL migrations on PostgreSQL 18
@@ -60,7 +75,29 @@ jobs:
           ./scripts/migrate.sh
           psql -v ON_ERROR_STOP=1 \
             -c "SELECT version FROM public.schema_migrations ORDER BY version" \
-            -c "SELECT key, name FROM platform.apps ORDER BY key"
+            -c "SELECT key, name FROM platform.apps ORDER BY key" \
+            -c "SELECT rolname, rolcanlogin, rolsuper, rolbypassrls FROM pg_roles WHERE rolname LIKE 'platform_%' ORDER BY rolname" \
+            -c "SELECT (SELECT count(*) FROM platform.countries) AS countries, (SELECT count(*) FROM platform.states) AS states, (SELECT count(*) FROM platform.municipalities) AS municipalities, (SELECT count(*) FROM platform.currencies) AS currencies"
+
+  dashboard:
+    name: Dashboard build and tests
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: src/dashboard
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: src/dashboard/package-lock.json
+      - name: Install
+        run: npm ci
+      - name: Build
+        run: npm run build
+      - name: Test
+        run: npm test
 
   compose-config:
     name: Validate stage compose draft

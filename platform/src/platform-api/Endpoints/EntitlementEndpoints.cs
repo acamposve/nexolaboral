@@ -17,7 +17,7 @@ public static class EntitlementEndpoints
     public static IEndpointRouteBuilder MapEntitlementEndpoints(this IEndpointRouteBuilder endpoints)
     {
         endpoints.MapPost("/v1/entitlements/evaluate", EvaluateAsync)
-            .RequireAuthorization()
+            .RequireAuthorization(PlatformPolicies.Service)
             .WithName("EvaluateEntitlements")
             .WithTags("Entitlements");
 

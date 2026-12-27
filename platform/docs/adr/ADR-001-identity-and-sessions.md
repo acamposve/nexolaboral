@@ -1,6 +1,6 @@
 # ADR-001 — Identidad y sesión sobre PostgreSQL/OIDC propio
 
-- **Estado:** Propuesto; requiere aprobación del propietario en el PR #2.
+- **Estado:** Aceptado (mergeado en el PR #2); addendum F0.1 en el PR #3.
 - **Fecha:** 2026-12-27
 - **Decisores:** Alex Campos Velazquez (`@acamposve`)
 - **Contexto relacionado:** CONSTITUTION.md §5, §6; ADR-003; auditoría de stage.
@@ -101,6 +101,23 @@ F0 incluye:
 F0 **no** implementa: proveedor OIDC, endpoints de login/refresh/logout, contraseñas, MFA,
 recuperación, claves JWKS, `account_links`, ni un emisor de tokens. La vinculación y el
 `account_links` llegarán con la implementación de identidad.
+
+## Addendum F0.1 — Operator tokens y roles de runtime (PR #3)
+
+F0.1 añade un segundo puente temporal, separado del service token de aplicaciones:
+
+- `PlatformOperatorToken` (`op1.*`), HMAC-SHA256, con payload `sub`, `scp`, `iat`, `exp` y `jti`.
+- Scopes emitidos manualmente: `platform.admin` y `platform.audit.read`.
+- Se usa en `/v1/admin/*` y en el dashboard. Tiene TTL corto, un secreto único en
+  `Platform:OperatorTokens:Secret` y no se persiste en el navegador.
+- No es identidad de usuario final ni reemplaza al proveedor OIDC. Un token `platform.admin` es
+  cross-tenant; debe tratarse como credencial de máximo privilegio.
+- El actor temporal se registra en la auditoría como `actor_subject`; todavía no existe un
+  `platform.users`/OIDC que permita poblar `actor_user_id`.
+
+La separación de los roles PostgreSQL de lectura, administración, append de auditoría y lectura de
+auditoría está en [docs/DB_ROLES.md](../DB_ROLES.md). El retiro del puente `op1.*` y del puente
+`v1.*` sigue siendo condición previa a producción.
 
 ## Consecuencias
 

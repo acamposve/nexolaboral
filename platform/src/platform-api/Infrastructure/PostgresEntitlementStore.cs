@@ -12,11 +12,11 @@ namespace NexoLaboral.Platform.Api.Infrastructure;
 /// </summary>
 public sealed class PostgresEntitlementStore
 {
-    private readonly PlatformDatabase database;
+    private readonly PlatformDatabases databases;
 
-    public PostgresEntitlementStore(PlatformDatabase database)
+    public PostgresEntitlementStore(PlatformDatabases databases)
     {
-        this.database = database;
+        this.databases = databases;
     }
 
     public async Task<EvaluationLoadResult> LoadAsync(
@@ -26,7 +26,7 @@ public sealed class PostgresEntitlementStore
         CancellationToken cancellationToken)
     {
         await using NpgsqlConnection connection =
-            await this.database.OpenConnectionAsync(cancellationToken);
+            await this.databases.Reader.OpenConnectionAsync(cancellationToken);
         await using NpgsqlTransaction transaction =
             await connection.BeginTransactionAsync(cancellationToken);
 

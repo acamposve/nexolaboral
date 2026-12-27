@@ -18,11 +18,11 @@ public static class HealthEndpoints
             .WithName("HealthLive");
 
         endpoints.MapGet("/health/ready", async (
-                PlatformDatabase database,
+                PlatformDatabases databases,
                 CancellationToken cancellationToken) =>
             {
                 PlatformDatabaseReadiness readiness =
-                    await database.CheckReadinessAsync(cancellationToken);
+                    await databases.Reader.CheckReadinessAsync(cancellationToken);
 
                 ReadinessResponse response = new(
                     Status: readiness.DatabaseAvailable && readiness.SchemaReady ? "ready" : "not_ready",

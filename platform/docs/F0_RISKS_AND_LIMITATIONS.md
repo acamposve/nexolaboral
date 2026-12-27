@@ -4,6 +4,10 @@
 **Rama:** `feat/f0-foundation-and-adrs` (PR #2)
 **Alcance:** fundación del control plane y de los ADR; no autoriza producción ni datos reales.
 
+> **Follow-up:** la extensión F0.1 (PR #3) agrega catálogos, administración, auditoría y dashboard.
+> Su evidencia y límites están en [F0_1_RISKS_AND_LIMITATIONS.md](F0_1_RISKS_AND_LIMITATIONS.md).
+> Este documento conserva el estado histórico de F0 al cerrar el PR #2.
+
 ---
 
 ## 1. Resumen

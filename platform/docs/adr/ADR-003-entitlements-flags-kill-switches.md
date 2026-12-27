@@ -1,6 +1,6 @@
 # ADR-003 — Contrato de entitlements, feature flags y kill switches
 
-- **Estado:** Propuesto; requiere aprobación del propietario en el PR #2.
+- **Estado:** Aceptado (mergeado en el PR #2); implementación administrativa F0.1 en el PR #3.
 - **Fecha:** 2026-12-27
 - **Decisores:** Alex Campos Velazquez (`@acamposve`)
 - **Contexto relacionado:** CONSTITUTION.md §6; ADR-001; ADR-002; OpenAPI v1.
@@ -115,15 +115,19 @@ apps, la caché y los clientes de servicio quedan para la integración de cada f
 
 ### 5. Administración y auditoría
 
-- Los cambios de plan, entitlement, flag o kill switch se harán por un API administrativo con
-  permiso específico, motivo, vigencia y auditoría; ese API **no** está implementado en F0.
+- F0.1 implementa el API administrativo bajo `/v1/admin` protegido por un operator token con scope
+  `platform.admin`: planes, features, tenants, mapeos, entitlements del plan y del tenant, flags y
+  kill switches. Los cambios exigen `X-Correlation-ID` y se auditorean.
 - `platform.entitlement_changes` es el registro append-only; un trigger rechaza `UPDATE`, `DELETE`
-  y `TRUNCATE`. F0 crea la tabla y el trigger, pero no tiene un writer ni endpoints de cambio.
-- Las evaluaciones son de lectura y no generan filas de `entitlement_changes`. La auditoría de
-  cambios se registrará cuando exista el flujo de administración.
-- Toda acción administrativa debe registrar actor, tenant, app, capability, antes/después, motivo
-  y correlación. No se aceptan ediciones manuales de tablas en producción salvo un break-glass
-  documentado y auditado.
+  y `TRUNCATE`. El writer inserta en la misma transacción que el cambio, con `actor_subject`,
+  `correlation_id`, `before_state` y `after_state`. El rol `platform_audit_writer` sólo tiene
+  `INSERT`; la lectura usa `platform_auditor`.
+- Las evaluaciones son de lectura y no generan filas de `entitlement_changes`. Sólo los cambios
+  administrativos de F0.1 se auditan.
+- Toda acción administrativa registra actor temporal, tenant, app, capability, antes/después,
+  motivo y correlación. No se aceptan ediciones manuales de tablas en producción salvo un
+  break-glass documentado y auditado.
+- El detalle de los roles y conexiones de base está en [docs/DB_ROLES.md](../DB_ROLES.md).
 
 ### 6. Failure modes
 
@@ -137,14 +141,16 @@ apps, la caché y los clientes de servicio quedan para la integración de cada f
 | Kill switch activo | Decisión `allowed=false`, `kill_switch_active` |
 | Tenant no activo | Decisión `allowed=false`, `tenant_not_active` |
 
-### 7. Límites de F0
+### 7. Límites de F0 / F0.1
 
-- No hay endpoints de administración de planes, entitlements, flags ni kill switches.
+- El API administrativo de F0.1 no tiene todavía idempotencia de escrituras, rate limiting ni
+  revocación de operator tokens.
 - No hay caché ni invalidación; cada evaluación consulta PostgreSQL.
-- No hay gateway ni middleware en las apps.
-- No hay permiso de evaluación granular por usuario; la autenticación es de servicio.
-- No hay historial de evaluaciones; sólo la tabla append-only de cambios para cuando exista el
-  flujo administrativo.
+- No hay gateway ni middleware de enforcement en las apps.
+- No hay permiso de evaluación granular por usuario; la autenticación de servicio y de operador es
+  un puente temporal.
+- La auditoría de F0.1 cubre cambios administrativos, no evaluaciones ni lecturas. No hay todavía
+  un actor OIDC (`actor_user_id` queda nulo).
 
 ## Consecuencias
 

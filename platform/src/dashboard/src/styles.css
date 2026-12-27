@@ -1,0 +1,288 @@
+:root {
+  color-scheme: light;
+  font-family: "Segoe UI", system-ui, -apple-system, BlinkMacSystemFont, sans-serif;
+  color: #18212f;
+  background: #f4f6fa;
+  line-height: 1.5;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  min-width: 320px;
+  background:
+    radial-gradient(circle at 10% 0%, #e8eefc 0, transparent 40%),
+    #f4f6fa;
+}
+
+button,
+input {
+  font: inherit;
+}
+
+button {
+  border: 0;
+  border-radius: 8px;
+  padding: 0.65rem 1rem;
+  background: #25436f;
+  color: #fff;
+  cursor: pointer;
+}
+
+button:hover:not(:disabled) {
+  background: #1b3458;
+}
+
+button:disabled {
+  cursor: progress;
+  opacity: 0.65;
+}
+
+input {
+  width: 100%;
+  margin-top: 0.35rem;
+  border: 1px solid #c7d1df;
+  border-radius: 8px;
+  padding: 0.65rem 0.75rem;
+  background: #fff;
+  color: inherit;
+}
+
+input:focus-visible,
+button:focus-visible {
+  outline: 3px solid #8fb4f2;
+  outline-offset: 2px;
+}
+
+code {
+  font-family: "SFMono-Regular", Consolas, "Liberation Mono", monospace;
+  font-size: 0.9em;
+  overflow-wrap: anywhere;
+}
+
+.topbar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 1rem;
+  align-items: flex-start;
+  justify-content: space-between;
+  padding: 1.5rem clamp(1rem, 4vw, 3rem);
+  background: #16243a;
+  color: #fff;
+}
+
+.eyebrow {
+  margin: 0;
+  color: #a9c4ee;
+  font-size: 0.8rem;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+}
+
+h1 {
+  margin: 0.25rem 0 0;
+  font-size: clamp(1.5rem, 3vw, 2rem);
+}
+
+h2 {
+  margin: 0 0 0.75rem;
+  font-size: 1.25rem;
+}
+
+h3 {
+  margin: 0 0 0.25rem;
+  font-size: 1.05rem;
+}
+
+.status-panel {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem 1rem;
+  align-items: center;
+  max-width: 46rem;
+  color: #dbe6f7;
+  font-size: 0.9rem;
+}
+
+.status-dot {
+  width: 0.7rem;
+  height: 0.7rem;
+  border-radius: 50%;
+  background: #f1b04a;
+}
+
+.status-dot.ok {
+  background: #5ad38a;
+}
+
+main {
+  max-width: 72rem;
+  margin: 0 auto;
+  padding: 1.25rem clamp(1rem, 4vw, 3rem) 3rem;
+  display: grid;
+  gap: 1rem;
+}
+
+.panel {
+  border: 1px solid #d8e0ec;
+  border-radius: 14px;
+  padding: 1.1rem 1.2rem;
+  background: rgb(255 255 255 / 88%);
+  box-shadow: 0 4px 18px rgb(30 51 90 / 6%);
+}
+
+.panel-head {
+  display: flex;
+  justify-content: space-between;
+  gap: 1rem;
+  align-items: start;
+}
+
+.hint,
+.muted {
+  margin: 0.25rem 0;
+  color: #5f6d80;
+  font-size: 0.9rem;
+}
+
+.actions {
+  display: flex;
+  gap: 0.75rem;
+  margin-top: 0.9rem;
+}
+
+.banner {
+  border-radius: 10px;
+  padding: 0.8rem 1rem;
+  border: 1px solid transparent;
+}
+
+.banner.error {
+  background: #fff0f0;
+  border-color: #f1b5b5;
+  color: #7b1f1f;
+}
+
+.banner.notice {
+  background: #edf8f1;
+  border-color: #a8dbbd;
+  color: #1f5a37;
+}
+
+table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.92rem;
+}
+
+caption {
+  text-align: left;
+  color: #5f6d80;
+  font-size: 0.85rem;
+  padding-bottom: 0.5rem;
+}
+
+th,
+td {
+  text-align: left;
+  padding: 0.65rem 0.5rem;
+  border-bottom: 1px solid #e5ebf3;
+  vertical-align: top;
+}
+
+th {
+  color: #4c5c73;
+  font-size: 0.78rem;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+tr.selected {
+  background: #eef4ff;
+}
+
+.feature-list {
+  display: grid;
+  gap: 0.75rem;
+  margin-top: 1rem;
+}
+
+.feature {
+  border: 1px solid #dbe3ef;
+  border-radius: 12px;
+  padding: 1rem;
+  background: #fff;
+}
+
+.feature-head {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+  justify-content: space-between;
+  align-items: start;
+}
+
+.badge {
+  display: inline-block;
+  border-radius: 999px;
+  padding: 0.2rem 0.65rem;
+  font-size: 0.78rem;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.badge.ok {
+  background: #dff4e7;
+  color: #176036;
+}
+
+.badge.blocked {
+  background: #fde7e7;
+  color: #8a1f1f;
+}
+
+.reason {
+  margin: 0.65rem 0;
+  color: #3e4b5d;
+}
+
+.facts {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(10rem, 1fr));
+  gap: 0.75rem;
+  margin: 0.75rem 0 1rem;
+}
+
+.facts div {
+  border-left: 3px solid #dbe3ef;
+  padding-left: 0.65rem;
+}
+
+.facts dt {
+  color: #64728a;
+  font-size: 0.78rem;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
+.facts dd {
+  margin: 0.15rem 0 0;
+}
+
+small {
+  color: #64728a;
+}
+
+@media (max-width: 720px) {
+  .panel {
+    padding: 0.9rem;
+    overflow-x: auto;
+  }
+
+  table {
+    min-width: 42rem;
+  }
+}

@@ -13,11 +13,16 @@ using NexoLaboral.Platform.Api.Security;
 WebApplicationBuilder builder = WebApplication.CreateBuilder(args);
 
 string? platformConnectionString = builder.Configuration.GetConnectionString("Platform");
+string? platformAdminConnectionString = builder.Configuration.GetConnectionString("PlatformAdmin");
+string? platformAuditConnectionString = builder.Configuration.GetConnectionString("PlatformAudit");
 
-// Stage and production must never start without a persistence target. Development may start
-// without one so /health and /version can be exercised while a database is being provisioned;
-// /health/ready and entitlement evaluation fail closed until it is configured.
-if (string.IsNullOrWhiteSpace(platformConnectionString) && !builder.Environment.IsDevelopment())
+// Stage and production must never start without all three runtime database paths. Development may
+// start without them so /health and /version can be exercised while a database is being provisioned;
+// /health/ready, evaluation, catalogs and administrative endpoints fail closed until configured.
+if ((string.IsNullOrWhiteSpace(platformConnectionString)
+        || string.IsNullOrWhiteSpace(platformAdminConnectionString)
+        || string.IsNullOrWhiteSpace(platformAuditConnectionString))
+    && !builder.Environment.IsDevelopment())
 {
     throw new InvalidOperationException("CONFIG_DATABASE_MISSING");
 }
@@ -35,14 +40,23 @@ if (!string.IsNullOrWhiteSpace(dataProtectionKeyRingPath))
 }
 
 builder.Services.AddSingleton<TimeProvider>(TimeProvider.System);
-builder.Services.AddSingleton(new PlatformDatabase(platformConnectionString));
+builder.Services.AddSingleton(new PlatformDatabases(
+    platformConnectionString,
+    platformAdminConnectionString,
+    platformAuditConnectionString));
 builder.Services.AddSingleton<PostgresEntitlementStore>();
+builder.Services.AddSingleton<PlatformCatalogStore>();
+builder.Services.AddSingleton<PlatformAuditWriter>();
+builder.Services.AddSingleton<PlatformAdminStore>();
+builder.Services.AddSingleton<PlatformAuditReader>();
 builder.Services.AddSingleton<EntitlementEvaluator>();
 builder.Services.AddSingleton<BuildInfo>();
 builder.Services.AddProblemDetails();
 
 builder.Services.Configure<ServiceTokenOptions>(
     builder.Configuration.GetSection("Platform:ServiceTokens"));
+builder.Services.Configure<OperatorTokenOptions>(
+    builder.Configuration.GetSection("Platform:OperatorTokens"));
 
 builder.Services
     .AddAuthentication(ServiceTokenDefaults.AuthenticationScheme)
@@ -55,7 +69,16 @@ builder.Services
 builder.Services.AddAuthorizationBuilder()
     .SetFallbackPolicy(new AuthorizationPolicyBuilder()
         .RequireAuthenticatedUser()
-        .Build());
+        .Build())
+    .AddPolicy(PlatformPolicies.Service, policy => policy
+        .RequireAuthenticatedUser()
+        .RequireClaim(PlatformClaimTypes.TokenType, PlatformTokenTypes.Service))
+    .AddPolicy(PlatformPolicies.Admin, policy => policy
+        .RequireAuthenticatedUser()
+        .RequireClaim(PlatformClaimTypes.Scope, PlatformScopes.Admin))
+    .AddPolicy(PlatformPolicies.AuditRead, policy => policy
+        .RequireAuthenticatedUser()
+        .RequireClaim(PlatformClaimTypes.Scope, PlatformScopes.AuditRead));
 
 WebApplication app = builder.Build();
 
@@ -73,9 +96,14 @@ app.UseExceptionHandler(errorApp => errorApp.Run(async context =>
     });
 }));
 
+app.UseMiddleware<CorrelationIdMiddleware>();
+
 app.MapHealthEndpoints();
 app.MapVersionEndpoints();
 app.MapEntitlementEndpoints();
+app.MapCatalogEndpoints();
+app.MapAdminEndpoints();
+app.MapAdminAuditEndpoints();
 
 app.Run();
 
