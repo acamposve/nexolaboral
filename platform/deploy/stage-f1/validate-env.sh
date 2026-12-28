@@ -49,6 +49,63 @@ get_var() {
     sed -n "s/^$1=//p" "$ENV_FILE" | tail -n 1
 }
 
+validate_ipv4() {
+    # IPv4 estricta: cuatro octetos 0-255. Retorna 0 si es válida.
+    proxy=$1
+    case "$proxy" in
+        *.*.*.*) : ;;
+        *) return 1 ;;
+    esac
+    o1=${proxy%%.*}
+    rest=${proxy#*.}
+    o2=${rest%%.*}
+    rest=${rest#*.}
+    o3=${rest%%.*}
+    o4=${rest#*.}
+    for octet in "$o1" "$o2" "$o3" "$o4"; do
+        case "$octet" in
+            ''|*[!0-9]*) return 1 ;;
+        esac
+        if [ "$octet" -gt 255 ] 2>/dev/null; then return 1; fi
+    done
+    case "$o4" in
+        *.*) return 1 ;;
+    esac
+    return 0
+}
+
+validate_ipv6() {
+    # IPv6 estructural: sólo dígitos hex y ':', '::' permitido a lo sumo una vez, cada grupo de
+    # 1 a 4 dígitos hex. No valida forma canónica comprimida (no hace falta para KnownProxies:
+    # .NET parsea la forma comprimida estándar). La forma IPv4-mapeada (::ffff:1.2.3.4) no se
+    # acepta: usar la IPv4 explícita o la forma hex completa.
+    case "$1" in
+        *::*:*) return 1 ;;
+        *:::*) return 1 ;;
+        *[!0-9a-fA-F:]*) return 1 ;;
+    esac
+    rest=$1
+    group_count=0
+    while [ -n "$rest" ]; do
+        group=${rest%%:*}
+        case "$rest" in
+            *:*) rest=${rest#*:} ;;
+            *) rest="" ;;
+        esac
+        group_count=$((group_count + 1))
+        case "$group" in
+            '') : ;;          # vacío: parte de '::'
+            ?????*) return 1 ;;  # más de 4 dígitos hex
+        esac
+    done
+    # Sin '::' son exactamente 8 grupos; con '::' a lo sumo 7 (el '::' reemplaza al menos uno).
+    case "$1" in
+        *::*) [ "$group_count" -le 7 ] || return 1 ;;
+        *) [ "$group_count" -eq 8 ] || return 1 ;;
+    esac
+    return 0
+}
+
 for var in $required_vars; do
     value=$(get_var "$var")
     if [ -z "$value" ]; then
@@ -77,34 +134,15 @@ if [ -n "$known_proxies" ] && [ "${known_proxies#*REPLACE_WITH_}" = "$known_prox
             0.0.0.0|0.0.0.0/0|*/*|*.*.*.*.*)
                 fail "PLATFORM_KNOWN_PROXIES contiene '$proxy': no se permiten rangos, wildcards ni valores malformados; sólo IPs explícitas."
                 ;;
+            *:*)
+                # IPv6: validación estructural (grupos hex separados por ':', '::' permitido una
+                # vez). El stage usa IPv4 de la red docker platform-edge, pero una red IPv6 es un
+                # despliegue legítimo y no debe bloquearse.
+                validate_ipv6 "$proxy" || fail "PLATFORM_KNOWN_PROXIES contiene '$proxy', que no es una IPv6 válida."
+                ;;
             *)
                 # IPv4 estricta: cuatro octetos 0-255.
-                octet_ok=1
-                o1=""; o2=""; o3=""; o4=""
-                case "$proxy" in
-                    *.*.*.*) : ;;
-                    *) octet_ok=0 ;;
-                esac
-                if [ "$octet_ok" -eq 1 ]; then
-                    o1=${proxy%%.*}
-                    rest=${proxy#*.}
-                    o2=${rest%%.*}
-                    rest=${rest#*.}
-                    o3=${rest%%.*}
-                    o4=${rest#*.}
-                    for octet in "$o1" "$o2" "$o3" "$o4"; do
-                        case "$octet" in
-                            ''|*[!0-9]*) octet_ok=0; break ;;
-                        esac
-                        if [ "$octet" -gt 255 ] 2>/dev/null; then octet_ok=0; break; fi
-                    done
-                    case "$o4" in
-                        *.*) octet_ok=0 ;;
-                    esac
-                fi
-                if [ "$octet_ok" -ne 1 ]; then
-                    fail "PLATFORM_KNOWN_PROXIES contiene '$proxy', que no es una IPv4 válida."
-                fi
+                validate_ipv4 "$proxy" || fail "PLATFORM_KNOWN_PROXIES contiene '$proxy', que no es una IPv4 válida."
                 ;;
         esac
     done

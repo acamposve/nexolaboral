@@ -31,6 +31,14 @@ platform-api (ForwardedHeaders:KnownProxies = IP de Caddy)
   Nunca rangos públicos, nunca `0.0.0.0/0`, nunca un wildcard. En stage es la IP del contenedor
   `platform-edge` en la red `platform-edge`:
   `docker inspect -f '{{range .NetworkSettings.Networks}}{{.IPAddress}} {{end}}' nexolaboral-stage-platform-edge-1`
+- **Subredes privadas de Docker/Caddy**: las IPs de las redes internas de Docker (p. ej.
+  `172.17.0.0/16` de `docker0`, `172.18.0.0/16` de un compose network, `10.x.x.x`,
+  `192.168.x.x`) son valores legítimos y **no** se rechazan: la validación sólo exige que sea
+  una IP explícita y bien formada, no que sea pública. El placeholder `172.0.0.1` de la plantilla
+  sí se rechaza explícitamente porque no es la IP real de Caddy.
+- **IPv6**: se acepta (validación estructural: grupos hex, `::` a lo sumo una vez, 8 grupos o
+  menos con `::`). Una red docker IPv6 es un despliegue legítimo. La forma IPv4-mapeada
+  (`::ffff:1.2.3.4`) no se acepta: usar la IPv4 explícita o la forma hex completa.
 - Si queda vacío, la API ignora `X-Forwarded-For` por completo: las particiones de rate limiting
   usan la IP del socket (el proxy). Es seguro pero agrupa a todos los clientes detrás del proxy
   en un solo presupuesto.
