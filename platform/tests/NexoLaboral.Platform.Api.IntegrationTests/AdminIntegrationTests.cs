@@ -986,6 +986,40 @@ public sealed class AdminIntegrationTests
             .Count(id => seenIds.Contains(id!)));
     }
 
+    [SkippableFact]
+    public async Task Audit_changes_rejects_malformed_and_duplicated_query_parameters_with_400()
+    {
+        Skip.If(!this.fixture.IsConfigured, "Integration database is not configured.");
+
+        using HttpClient client = this.fixture.CreateClient(
+            this.fixture.CreateOperatorToken("platform.audit.read"));
+
+        // Duplicated window/cursor parameters used to reach ASP.NET's automatic binding of
+        // DateTimeOffset?/Guid? and surface as an unhandled 500. They are malformed requests and
+        // must be answered with a consistent 400 problem document.
+        (string Query, string ExpectedCode)[] malformedCases =
+        [
+            ("occurredAfter=2026-01-01T00:00:00Z&occurredAfter=2026-01-02T00:00:00Z", "invalid_audit_filter"),
+            ("occurredBefore=2026-01-01T00:00:00Z&occurredBefore=2026-01-02T00:00:00Z", "invalid_audit_filter"),
+            ("cursorId=not-a-guid", "invalid_audit_cursor"),
+            ("tenantId=not-a-guid", "invalid_audit_filter"),
+            ("occurredAfter=not-a-timestamp", "invalid_audit_window"),
+            ("occurredBefore=not-a-timestamp", "invalid_audit_window"),
+            ("limit=abc", "invalid_limit"),
+            ("limit=0", "invalid_limit"),
+            ("limit=501", "invalid_limit"),
+            ("cursorId=11111111-1111-1111-1111-111111111111", "invalid_audit_cursor"),
+        ];
+
+        foreach ((string query, string expectedCode) in malformedCases)
+        {
+            using HttpResponseMessage response = await client.GetAsync($"/v1/admin/changes?{query}");
+            Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+            Assert.Equal("application/problem+json", response.Content.Headers.ContentType?.MediaType);
+            Assert.Equal(expectedCode, await ReadProblemCodeAsync(response));
+        }
+    }
+
     private static DateTimeOffset TruncateToMicroseconds(DateTimeOffset value)
     {
         long ticks = value.UtcTicks;
