@@ -1,8 +1,8 @@
 # Contrato técnico OIDC y sesión (ADR-001) — F0.2
 
-**Estado:** contrato propuesto; **no implementado** en F0.2.  
+**Estado:** contrato propuesto; **no implementado** en F0.2.
 **Alcance:** identidad de usuarios de plataforma (operadores, auditores y, más adelante, miembros
-de tenant). No define la identidad local de Ávila, BP Laboral o Convenciones.  
+de tenant). No define la identidad local de Ávila, BP Laboral o Convenciones.
 **Relación:** ADR-001, ADR-002, ADR-003, [DB_ROLES.md](DB_ROLES.md).
 
 > Mientras este contrato no se implemente, los controles vigentes **no cambian**: `/v1/admin`

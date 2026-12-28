@@ -1,7 +1,7 @@
 # F0.2 — Endurecimiento administrativo, UI de edición y contrato OIDC
 
-**Fecha:** 2026-12-27  
-**Rama:** `feat/f0-2-admin-ui-audit-and-auth-hardening` (PR #4)  
+**Fecha:** 2026-12-27
+**Rama:** `feat/f0-2-admin-ui-audit-and-auth-hardening` (PR #4)
 **Alcance:** follow-up de F0.1; no autoriza producción, datos reales ni integración con las apps.
 
 ---
