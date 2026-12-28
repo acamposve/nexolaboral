@@ -13,6 +13,7 @@ Convenciones. El modelo exacto de roles está en [docs/DB_ROLES.md](../docs/DB_R
 | `migrations/0002_reference_catalogs.sql` | Países, estados, municipios y monedas |
 | `migrations/0003_admin_roles_and_audit.sql` | `actor_subject`, índices, RLS administrativa, grants de escritura y auditoría |
 | `migrations/0004_reference_catalog_seed.sql` | Seed inicial idempotente de catálogos |
+| `migrations/0005_admin_idempotency.sql` | Tabla operativa de idempotencia para mutaciones `/v1/admin` y grants de `platform_admin` |
 | `dev/0001_smoke_data.sql` | Datos sintéticos para probar evaluación/admin; **nunca** aplicar en producción |
 
 ## Aplicar
@@ -43,7 +44,7 @@ Venezuela y 36 municipios de Distrito Capital, Miranda y Carabobo. No es un cens
 |---|---|---|
 | `platform_migrator` | No | Dueño/DDL y migraciones; bootstrap del compose |
 | `platform_app` | Sí | `SELECT` en control plane y catálogos; RLS por `app.tenant_id`; sin escritura |
-| `platform_admin` | Sí | DML de configuración + lectura cross-tenant; `INSERT` de auditoría vía `platform_audit_writer`; sin UPDATE/DELETE de auditoría |
+| `platform_admin` | Sí | DML de configuración + lectura cross-tenant; `INSERT` de auditoría vía `platform_audit_writer`; DML de `idempotency_keys`; sin UPDATE/DELETE de auditoría |
 | `platform_audit_writer` | No | Grant group de sólo `INSERT` en `platform.entitlement_changes` |
 | `platform_auditor` | Sí | `SELECT` de auditoría, `tenants` y `apps` |
 
@@ -56,6 +57,10 @@ Venezuela y 36 municipios de Distrito Capital, Miranda y Carabobo. No es un cens
   `platform_app` ve cero filas.
 - `platform.entitlement_changes` es append-only: un trigger rechaza `UPDATE`, `DELETE` y
   `TRUNCATE`, y no existen grants de modificación.
+- `platform.idempotency_keys` es una tabla operativa **no append-only**: `platform_admin` puede
+  leer, insertar, actualizar y borrar sus registros (TTL 24 h). No es una fuente de auditoría. La
+  clave se scopea a `(operation, actor_subject, idempotency_key)` y guarda el hash del request y la
+  respuesta original para replay/409.
 - No hay claves foráneas entre esta base y las bases de las apps. Los documentos de negocio no se
   guardan aquí; el patrón es por app (ADR-004).
 - Los catálogos de país/estado/municipio/moneda son datos globales de referencia y no tienen

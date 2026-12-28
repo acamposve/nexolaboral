@@ -24,6 +24,8 @@ public sealed class PlatformAuditReader
         Guid? tenantId,
         string? appKey,
         string? correlationId,
+        DateTimeOffset? occurredAfter,
+        DateTimeOffset? occurredBefore,
         int limit,
         CancellationToken cancellationToken)
     {
@@ -52,6 +54,8 @@ public sealed class PlatformAuditReader
             WHERE (@tenant_id IS NULL OR ec.tenant_id = @tenant_id)
               AND (@app_key IS NULL OR a.key = @app_key)
               AND (@correlation_id IS NULL OR ec.correlation_id = @correlation_id)
+              AND (@occurred_after IS NULL OR ec.occurred_at >= @occurred_after)
+              AND (@occurred_before IS NULL OR ec.occurred_at < @occurred_before)
             ORDER BY ec.occurred_at DESC, ec.id DESC
             LIMIT @limit
             """,
@@ -71,6 +75,14 @@ public sealed class PlatformAuditReader
         command.Parameters.Add(new NpgsqlParameter("correlation_id", NpgsqlDbType.Text)
         {
             Value = (object?)correlationId ?? DBNull.Value,
+        });
+        command.Parameters.Add(new NpgsqlParameter("occurred_after", NpgsqlDbType.TimestampTz)
+        {
+            Value = (object?)occurredAfter ?? DBNull.Value,
+        });
+        command.Parameters.Add(new NpgsqlParameter("occurred_before", NpgsqlDbType.TimestampTz)
+        {
+            Value = (object?)occurredBefore ?? DBNull.Value,
         });
         command.Parameters.Add(new NpgsqlParameter("limit", NpgsqlDbType.Integer)
         {

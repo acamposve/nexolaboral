@@ -77,7 +77,8 @@ jobs:
             -c "SELECT version FROM public.schema_migrations ORDER BY version" \
             -c "SELECT key, name FROM platform.apps ORDER BY key" \
             -c "SELECT rolname, rolcanlogin, rolsuper, rolbypassrls FROM pg_roles WHERE rolname LIKE 'platform_%' ORDER BY rolname" \
-            -c "SELECT (SELECT count(*) FROM platform.countries) AS countries, (SELECT count(*) FROM platform.states) AS states, (SELECT count(*) FROM platform.municipalities) AS municipalities, (SELECT count(*) FROM platform.currencies) AS currencies"
+            -c "SELECT (SELECT count(*) FROM platform.countries) AS countries, (SELECT count(*) FROM platform.states) AS states, (SELECT count(*) FROM platform.municipalities) AS municipalities, (SELECT count(*) FROM platform.currencies) AS currencies" \
+            -c "SELECT count(*) AS idempotency_rows FROM platform.idempotency_keys"
 
   dashboard:
     name: Dashboard build and tests

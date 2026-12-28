@@ -1,4 +1,4 @@
-# Stage — fundación F0.1
+# Stage — fundación F0.2
 
 `compose.stage.yml` levanta el **control plane y el dashboard**: PostgreSQL 18, migrador,
 `platform-api`, `platform-dashboard` y Caddy. Las tres aplicaciones no están incorporadas todavía.
@@ -17,9 +17,9 @@ docker compose -f deploy/compose.stage.yml up -d --build platform-api platform-d
 El dashboard queda en `http://localhost/dashboard/`. El API sigue en `http://localhost/health` y
 `/v1/...`.
 
-El despliegue completo de stage no se ejecutó en el PR #3; el compose fue validado con `docker
-compose config`, las imágenes se construyeron y el stack se probó localmente. La evidencia está en
-`docs/F0_1_RISKS_AND_LIMITATIONS.md`.
+El despliegue completo de stage no fue un despliegue productivo; el compose fue validado con
+`docker compose config`, las imágenes se construyeron y el stack se probó localmente. La evidencia
+de F0.2 está en `docs/F0_2_RISKS_AND_LIMITATIONS.md`.
 
 ## Servicios y redes
 
@@ -28,7 +28,7 @@ compose config`, las imágenes se construyeron y el stack se probó localmente. 
 | `platform-postgres` | No | `platform-internal` | Volumen en `/var/lib/postgresql` (PostgreSQL 18); crea roles de runtime en el primer arranque |
 | `platform-migrator` | No | `platform-internal` | Perfil `tools`; one-shot; `scripts/migrate.sh` |
 | `platform-api` | No; `expose 8080` | `platform-internal`, `platform-edge` | Tres data sources (app/admin/audit); key ring en volumen `platform-api-keys` |
-| `platform-dashboard` | No; `expose 8080` | `platform-edge` | Imagen Node build + nginx unprivileged; SPA bajo `/dashboard/` |
+| `platform-dashboard` | No; `expose 8080` | `platform-edge` | Imagen Node build + nginx unprivileged; SPA bajo `/dashboard/`; edita mapeos, toggles y consulta auditoría |
 | `platform-edge` | `80`/`443` | `platform-edge` | Caddy; TLS automático si `PLATFORM_SITE_ADDRESS` es un host; enruta `/dashboard/*` al dashboard y el resto al API |
 
 Sólo Caddy se publica. PostgreSQL no tiene puerto publicado y el API no se alcanza desde Internet
@@ -69,5 +69,7 @@ Un volumen ya inicializado **no** vuelve a ejecutar el init script: en ese caso 
 - No hay backup automático, TLS real hasta configurar un host, alta disponibilidad ni restauración
   ensayada.
 - El dashboard usa un operator token que se pega en pantalla y no se persiste; no hay login OIDC
-  todavía.
+  todavía. El contrato BFF/sesión está en `docs/OIDC_SESSION_CONTRACT.md`.
+- Las mutaciones `/v1/admin` exigen `Idempotency-Key`; el dashboard la genera por acción. La
+  tabla `platform.idempotency_keys` es operativa y sólo la usa `platform_admin`.
 - No se usa Supabase en ningún servicio de este compose.

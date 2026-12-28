@@ -65,7 +65,34 @@ export interface AdminTenantFeatures {
   features: AdminTenantFeature[];
 }
 
+export interface AdminAuditChange {
+  id: string;
+  tenantId: string | null;
+  tenantName: string | null;
+  appId: string | null;
+  appKey: string | null;
+  capabilityKey: string | null;
+  changeType: string;
+  actorSubject: string | null;
+  actorUserId: string | null;
+  beforeState: unknown;
+  afterState: unknown;
+  reason: string | null;
+  correlationId: string | null;
+  occurredAt: string;
+}
+
+export interface AuditFilters {
+  tenantId?: string;
+  correlationId?: string;
+  occurredAfter?: string;
+  occurredBefore?: string;
+  appKey?: string;
+  limit?: number;
+}
+
 export interface ApiResult<T> {
   data: T;
   correlationId: string | null;
+  replayed: boolean;
 }

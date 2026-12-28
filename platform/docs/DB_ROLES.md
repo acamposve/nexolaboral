@@ -27,7 +27,7 @@ en runtime.
 |---|---|---|---|---|
 | `platform_migrator` | Sí (bootstrap) | Aplicar `roles.sql` y migraciones; dueño del esquema | DDL / owner; sin uso por la API | No aplica (owner/superusuario en stage) |
 | `platform_app` | Sí | Evaluación, catálogos, health de solo lectura | `SELECT` en tablas de control plane y catálogos. Sin escritura, sin auditoría | Sí: `app.tenant_id` |
-| `platform_admin` | Sí | Endpoints `/v1/admin/*`; writer de auditoría en la misma transacción | `SELECT/INSERT/UPDATE` en tenants, `tenant_apps`, planes, feature definitions, tenant entitlements, tenant feature flags y kill switches; `SELECT/INSERT/DELETE` en `plan_entitlements`; `SELECT` en apps. `INSERT` en auditoría vía `platform_audit_writer` | Sí: `current_user = 'platform_admin'` permite todas las filas |
+| `platform_admin` | Sí | Endpoints `/v1/admin/*`; writer de auditoría e idempotencia en la misma transacción | `SELECT/INSERT/UPDATE` en tenants, `tenant_apps`, planes, feature definitions, tenant entitlements, tenant feature flags y kill switches; `SELECT/INSERT/DELETE` en `plan_entitlements`; `SELECT` en apps; `SELECT/INSERT/UPDATE/DELETE` en `idempotency_keys`. `INSERT` en auditoría vía `platform_audit_writer` | Sí: `current_user = 'platform_admin'` permite todas las filas |
 | `platform_audit_writer` | No (grant group) | Agrupar el privilegio de append de auditoría; heredado por `platform_admin` | Sólo `INSERT` en `platform.entitlement_changes`. Sin `UPDATE`/`DELETE`/`TRUNCATE` | La tabla de auditoría no tiene RLS |
 | `platform_auditor` | Sí | Endpoint de lectura de cambios (`GET /v1/admin/changes`) | `SELECT` en `platform.entitlement_changes`, `platform.tenants` y `platform.apps` | No aplica a la tabla de auditoría; sin acceso a tablas tenant |
 
@@ -95,7 +95,26 @@ Consecuencias:
 - No hay todavía un rol OIDC de usuario final; `actor_user_id` queda nulo en F0.1. El actor
   temporal es `actor_subject` (por ejemplo `acamposve`).
 
-## 6. Verificación
+## 6. Idempotencia administrativa
+
+F0.2 agrega `platform.idempotency_keys` para todas las mutaciones `/v1/admin`:
+
+- Clave obligatoria `Idempotency-Key` (1-128 caracteres de `[A-Za-z0-9._:-]`).
+- Scope único `(operation, actor_subject, idempotency_key)`; `operation` es un identificador
+  estable del caso de uso (`tenant.create`, `tenant.update`, `tenant_app.upsert`, etc.).
+- El `request_hash` SHA-256 cubre operación, parámetros de ruta y body tipado. La misma clave con
+  el mismo hash reproduce la respuesta original (`Idempotency-Replayed: true` y el
+  `X-Correlation-ID` original); con un hash distinto devuelve
+  `409 idempotency_key_conflict` sin mutar.
+- La búsqueda, la mutación, la auditoría y el registro de idempotencia comparten la misma
+  transacción. Un advisory lock transaccional por clave serializa reintentos concurrentes.
+- TTL fijo de 24 horas. Al reutilizar una clave expirada se borra el registro vencido y se
+  procesa de nuevo; no hay scheduler de limpieza en F0.2.
+- Sólo `platform_admin` tiene `SELECT/INSERT/UPDATE/DELETE` sobre la tabla. `platform_app`,
+  `platform_auditor` y `platform_audit_writer` no tienen acceso. No es una tabla append-only ni
+  reemplaza la auditoría; es estado operativo de reintentos.
+
+## 7. Verificación
 
 Las pruebas de integración (`scripts/test-integration.sh`) cubren:
 
@@ -104,9 +123,13 @@ Las pruebas de integración (`scripts/test-integration.sh`) cubren:
 - lectura de auditoría con `platform_auditor`;
 - `INSERT` de `platform_app` rechazado;
 - `UPDATE` de auditoría por `platform_admin` rechazado;
-- separación de scopes `platform.admin` y `platform.audit.read`.
+- separación de scopes `platform.admin` y `platform.audit.read`;
+- replay de una mutación con la misma clave y 409 con la misma clave y un body distinto;
+- concurrencia de la misma clave: un alta, un replay y ninguna fila duplicada;
+- rechazo de `platform_app` y `platform_auditor` al leer `idempotency_keys`;
+- `X-Correlation-ID` inválido rechazado con 400; header ausente generado.
 
-## 7. Límites y pendientes
+## 8. Límites y pendientes
 
 1. En el compose de stage el usuario bootstrap `platform_migrator` es superusuario del contenedor
    (es el usuario de inicialización de la imagen oficial). No se usa en runtime, pero debe
@@ -119,7 +142,11 @@ Las pruebas de integración (`scripts/test-integration.sh`) cubren:
 4. No hay `platform_ro` separado para reportes; `platform_app` cubre la lectura del control plane.
 5. En volúmenes ya inicializados, el init script no se ejecuta de nuevo: hay que otorgar manualmente
    `LOGIN`/contraseña a los roles nuevos.
-6. La auditoría de lectura no tiene paginación basada en cursor; F0.1 usa `limit` con máximo 500.
+6. La auditoría de lectura no tiene paginación basada en cursor; F0.2 usa `limit` con máximo 500
+   y filtros `occurredAfter`/`occurredBefore`.
+7. La idempotencia no cubre lecturas ni endpoints públicos, sólo mutaciones `/v1/admin`. La
+   respuesta de error no se almacena: un fallo de validación o de negocio puede reintentarse con
+   la misma clave. La limpieza de claves vencidas es perezosa, al reutilizar la misma clave.
 
 La autenticación administrativa temporal (operator token `op1.*`) se describe en
 [ADR-001](adr/ADR-001-identity-and-sessions.md) y en [F0_1_RISKS_AND_LIMITATIONS.md](F0_1_RISKS_AND_LIMITATIONS.md).

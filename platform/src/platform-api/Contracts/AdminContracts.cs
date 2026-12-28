@@ -134,7 +134,7 @@ public sealed record UpsertFeatureRequest(
     string? Description,
     bool? DefaultEnabled);
 
-public sealed record SetPlanEntitlementRequest(bool? Granted);
+public sealed record SetPlanEntitlementRequest(bool? Granted, string? Reason);
 
 public sealed record UpsertTenantEntitlementRequest(
     string? Status,
