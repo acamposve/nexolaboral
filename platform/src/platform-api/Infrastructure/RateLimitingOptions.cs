@@ -25,6 +25,15 @@ public sealed class RateLimitingOptions
     public int EvaluateWindowSeconds { get; set; } = 60;
 
     /// <summary>
+    /// Requests per window allowed by remote IP for unauthenticated traffic that would otherwise
+    /// reach a 401. Default: 60 per minute.
+    /// </summary>
+    public int UnauthenticatedPermitLimit { get; set; } = 60;
+
+    /// <summary>Window in seconds for the unauthenticated/401 IP partition. Default: 60.</summary>
+    public int UnauthenticatedWindowSeconds { get; set; } = 60;
+
+    /// <summary>
     /// Queue size for evaluation requests. Admin requests are never queued (fail fast); the
     /// evaluator allows a small queue because apps poll it on every decision.
     /// </summary>

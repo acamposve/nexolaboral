@@ -1,6 +1,6 @@
 # Roles de base de datos — modelo F0.1
 
-**Fecha:** 2026-12-27  
+**Fecha:** 2026-12-28
 **Alcance:** base de plataforma `nexolaboral_platform` (PostgreSQL 18).  
 **Decisión relacionada:** ADR-001, ADR-002, ADR-003.
 
@@ -62,7 +62,7 @@ El composing de stage crea los tres roles con `LOGIN` y contraseña en el primer
 PostgreSQL. `db/roles.sql` crea los roles como `NOLOGIN` cuando se ejecuta en un entorno de CI o
 en un volumen existente; el operador debe otorgar `LOGIN`/contraseña en ese caso.
 
-## 4. RLS
+## 4. RLS y defensa en profundidad del tenant
 
 Las cuatro tablas tenant-scoped del control plane usan la política:
 
@@ -83,6 +83,25 @@ Consecuencias:
   miembro de `platform_admin`.
 - `platform_auditor` no lee tablas tenant-scoped; sólo el log de auditoría y las tablas de
   contexto `tenants`/`apps`.
+
+### 4.1 `platform.tenants` y el GUC como defensa en profundidad
+
+`platform.tenants` es una tabla de registro **global** y no tiene RLS por diseño: el evaluador
+necesita leer `status` y `plan_code` del tenant del token. `platform_app` conserva `SELECT` sobre
+ella (igual que sobre `apps`, `plans`, `feature_definitions`, `plan_entitlements` y
+`global_kill_switches`), y eso **no** convierte al tenant del cuerpo de la request en identidad.
+
+La frontera principal es el service token verificado: `ServiceTokenValidator` deriva `app` y `tid`
+de la firma y `EntitlementEndpoints` nunca acepta tenant/app del cuerpo o query. La GUC
+`app.tenant_id` es una **defensa en profundidad** para las cuatro tablas tenant-scoped: se fija
+con `set_config(..., true)` dentro de la transacción de `PostgresEntitlementStore` y las consultas
+de evaluación también filtran por `tenant_id = @tenant_id`. Sin el GUC, RLS devuelve cero filas;
+con un GUC manipulado, el filtro de la consulta y la identidad del token siguen acotando el
+camino de la API. Un `platform_app` comprometido a nivel de credencial sí podría fijar la GUC para
+otro tenant y leer tablas tenant-scoped, y leer el registro global; por eso el secreto del rol y
+el borde de la API son parte del control. Este riesgo residual está registrado en
+`docs/CLAUDE_AUDIT_FINDINGS.md` (sección de discrepancias de roles) y no se mitiga pretendiendo que
+`platform.tenants` tenga RLS.
 
 ## 5. Auditoría append-only
 
@@ -109,7 +128,11 @@ F0.2 agrega `platform.idempotency_keys` para todas las mutaciones `/v1/admin`:
 - La búsqueda, la mutación, la auditoría y el registro de idempotencia comparten la misma
   transacción. Un advisory lock transaccional por clave serializa reintentos concurrentes.
 - TTL fijo de 24 horas. Al reutilizar una clave expirada se borra el registro vencido y se
-  procesa de nuevo; no hay scheduler de limpieza en F0.2.
+  procesa de nuevo. Desde F0.11 un job de retención (`IdempotencyRetentionJob`, activo fuera de
+  Development) purga filas vencidas con `IdempotencyRetention:IntervalSeconds` (default 3600 s) y
+  `GracePeriodMinutes` (default 1440 min); la limpieza perezosa al reutilizar la clave sigue
+  existiendo como camino rápido. Borrar una fila vencida permite una nueva ejecución con la misma
+  clave, nunca un replay de una mutación ya purgada.
 - Sólo `platform_admin` tiene `SELECT/INSERT/UPDATE/DELETE` sobre la tabla. `platform_app`,
   `platform_auditor` y `platform_audit_writer` no tienen acceso. No es una tabla append-only ni
   reemplaza la auditoría; es estado operativo de reintentos.
@@ -142,11 +165,13 @@ Las pruebas de integración (`scripts/test-integration.sh`) cubren:
 4. No hay `platform_ro` separado para reportes; `platform_app` cubre la lectura del control plane.
 5. En volúmenes ya inicializados, el init script no se ejecuta de nuevo: hay que otorgar manualmente
    `LOGIN`/contraseña a los roles nuevos.
-6. La auditoría de lectura no tiene paginación basada en cursor; F0.2 usa `limit` con máximo 500
-   y filtros `occurredAfter`/`occurredBefore`.
+6. La auditoría de lectura usa paginación keyset por cursor compuesto `(occurred_at, id)`:
+   `occurredBefore` + `cursorId` (el índice compuesto está en `db/migrations/0006_audit_cursor_index.sql`),
+   con `limit` 1-500. El binding manual rechaza parámetros duplicados/malformados con 400 estable.
 7. La idempotencia no cubre lecturas ni endpoints públicos, sólo mutaciones `/v1/admin`. La
    respuesta de error no se almacena: un fallo de validación o de negocio puede reintentarse con
-   la misma clave. La limpieza de claves vencidas es perezosa, al reutilizar la misma clave.
+   la misma clave. La limpieza de claves vencidas es perezosa al reutilizar la clave y además
+   periódica mediante `IdempotencyRetentionJob` (ver §6).
 
 La autenticación administrativa temporal (operator token `op1.*`) se describe en
 [ADR-001](adr/ADR-001-identity-and-sessions.md) y en [F0_1_RISKS_AND_LIMITATIONS.md](F0_1_RISKS_AND_LIMITATIONS.md).

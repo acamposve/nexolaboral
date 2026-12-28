@@ -185,11 +185,22 @@ public sealed class PostgresEntitlementStore
                        SELECT 1
                        FROM platform.global_kill_switches k
                        WHERE k.enabled
-                         AND k.key IN ('*', @app_key, r.capability_key)
-                   ) AS kill_switch_active
+                         AND (
+                             k.key = '*'
+                             OR k.key = r.capability_key
+                             OR (owner_app.key IS NOT NULL AND k.key = owner_app.key)
+                         )
+                   ) AS kill_switch_active,
+                   (owner_fd.key IS NOT NULL AND fd.key IS NULL) AS feature_app_mismatch
             FROM requested r
+            LEFT JOIN platform.feature_definitions owner_fd
+                ON owner_fd.key = r.capability_key
+            LEFT JOIN platform.apps owner_app
+                ON owner_app.id = owner_fd.app_id
             LEFT JOIN platform.feature_definitions fd
                 ON fd.key = r.capability_key
+               AND fd.app_id = owner_app.id
+               AND owner_app.key = @app_key
             LEFT JOIN platform.plan_entitlements pe
                 ON pe.plan_code = @plan_code
                AND pe.capability_key = r.capability_key
@@ -240,7 +251,8 @@ public sealed class PostgresEntitlementStore
                 TenantFeatureFlagEnabled: reader.IsDBNull(7) ? null : reader.GetBoolean(7),
                 TenantFeatureFlagEffectiveFrom: ReadTimestamp(reader, 8),
                 TenantFeatureFlagExpiresAt: ReadTimestamp(reader, 9),
-                KillSwitchActive: reader.GetBoolean(10)));
+                KillSwitchActive: reader.GetBoolean(10),
+                FeatureAppMismatch: reader.GetBoolean(11)));
         }
 
         return facts;

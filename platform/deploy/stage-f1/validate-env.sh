@@ -71,33 +71,74 @@ validate_ipv4() {
 
 validate_ipv6() {
     # IPv6 estructural: sólo dígitos hex y ':', '::' permitido a lo sumo una vez, cada grupo de
-    # 1 a 4 dígitos hex. No valida forma canónica comprimida (no hace falta para KnownProxies:
-    # .NET parsea la forma comprimida estándar). La forma IPv4-mapeada (::ffff:1.2.3.4) no se
-    # acepta: usar la IPv4 explícita o la forma hex completa.
-    case "$1" in
-        *::*:*) return 1 ;;
-        *:::*) return 1 ;;
-        *[!0-9a-fA-F:]*) return 1 ;;
+    # 1 a 4 dígitos hex. Rechaza la dirección no especificada '::' (no es una IP de proxy
+    # utilizable), un ':' simple en los extremos, ':::' y más de un '::'. Con '::' el número de
+    # grupos explícitos debe ser 1..7 (el '::' reemplaza al menos un grupo); sin '::' exactamente
+    # 8. La forma IPv4-mapeada (::ffff:1.2.3.4) no se acepta: usar la IPv4 explícita o la forma
+    # hex completa.
+    addr=$1
+    case "$addr" in
+        ''|*[!0-9a-fA-F:]*) return 1 ;;
+        '::') return 1 ;;
     esac
-    rest=$1
-    group_count=0
+
+    # Un ':' simple en un extremo sólo es válido como parte de un '::' en ese mismo extremo.
+    case "$addr" in
+        :*|*:)
+            case "$addr" in
+                ::*|*::) : ;;
+                *) return 1 ;;
+            esac
+            ;;
+    esac
+
+    has_compressed=0
+    left=$addr
+    right=''
+    case "$addr" in
+        *::*)
+            has_compressed=1
+            left=${addr%%::*}
+            right=${addr#*::}
+            # Un segundo '::' (o ':::' que deja otro '::') se rechaza abajo/normalmente; el
+            # chequeo explícito mantiene el fallo cerrado aunque el resto parezca bien formado.
+            case "$right" in
+                *::*) return 1 ;;
+            esac
+            ;;
+    esac
+
+    left_count=$(count_hex_groups "$left") || return 1
+    right_count=$(count_hex_groups "$right") || return 1
+    total=$((left_count + right_count))
+
+    if [ "$has_compressed" -eq 1 ]; then
+        [ "$total" -ge 1 ] && [ "$total" -le 7 ] || return 1
+    else
+        [ "$total" -eq 8 ] || return 1
+    fi
+    return 0
+}
+
+count_hex_groups() {
+    # Cuenta los grupos hex de una mitad de la dirección. Un grupo vacío dentro de la mitad es
+    # un formato inválido (sólo el '::' que separa las mitades puede estar vacío).
+    half=$1
+    [ -z "$half" ] && { echo 0; return 0; }
+    count=0
+    rest=$half
     while [ -n "$rest" ]; do
         group=${rest%%:*}
+        case "$group" in
+            ''|?????*) return 1 ;;
+        esac
+        count=$((count + 1))
         case "$rest" in
             *:*) rest=${rest#*:} ;;
-            *) rest="" ;;
-        esac
-        group_count=$((group_count + 1))
-        case "$group" in
-            '') : ;;          # vacío: parte de '::'
-            ?????*) return 1 ;;  # más de 4 dígitos hex
+            *) rest='' ;;
         esac
     done
-    # Sin '::' son exactamente 8 grupos; con '::' a lo sumo 7 (el '::' reemplaza al menos uno).
-    case "$1" in
-        *::*) [ "$group_count" -le 7 ] || return 1 ;;
-        *) [ "$group_count" -eq 8 ] || return 1 ;;
-    esac
+    echo "$count"
     return 0
 }
 
@@ -149,15 +190,19 @@ if [ "${1:-}" = "--self-test" ]; then
 
     # IPv6: válidas, incluida la forma comprimida y el loopback ::1.
     expect_valid validate_ipv6 ::1
-    expect_valid validate_ipv6 ::
     expect_valid validate_ipv6 fd00::5
     expect_valid validate_ipv6 fe80::1
     expect_valid validate_ipv6 2001:db8::10
     expect_valid validate_ipv6 2001:db8:0:0:0:0:2:1
     expect_valid validate_ipv6 0:0:0:0:0:0:0:1
     expect_valid validate_ipv6 fd12:3456:789a:bcde:f012:3456:789a:bcde
+    expect_valid validate_ipv6 1:2:3:4:5:6:7::
 
     # IPv6: rechazos explícitos de formato inválido.
+    expect_invalid validate_ipv6 ::
+    expect_invalid validate_ipv6 :1:2:3:4:5:6:7
+    expect_invalid validate_ipv6 1:2:3:4:5:6:7:
+    expect_invalid validate_ipv6 1:2:3:4:5:6:7:8::
     expect_invalid validate_ipv6 fd00:::5
     expect_invalid validate_ipv6 12345::
     expect_invalid validate_ipv6 gg00::1

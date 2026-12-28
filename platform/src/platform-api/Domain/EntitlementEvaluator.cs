@@ -31,7 +31,8 @@ public sealed class EntitlementEvaluator
                 decisions.Add(new EntitlementDecision(
                     capability,
                     false,
-                    DecisionReasons.EvaluationFactMissing));
+                    DecisionReasons.EvaluationFactMissing,
+                    DecisionSources.For(DecisionReasons.EvaluationFactMissing)));
                 continue;
             }
 
@@ -39,7 +40,8 @@ public sealed class EntitlementEvaluator
             decisions.Add(new EntitlementDecision(
                 capability,
                 string.Equals(reason, DecisionReasons.Allowed, StringComparison.Ordinal),
-                reason));
+                reason,
+                DecisionSources.For(reason)));
         }
 
         return decisions;
@@ -85,7 +87,12 @@ public sealed class EntitlementEvaluator
             return DecisionReasons.TenantEntitlementInactive;
         }
 
-        // 5. The operational feature gate must exist and be enabled.
+        // 5. The operational feature gate must exist for the token's app and be enabled.
+        if (fact.FeatureAppMismatch)
+        {
+            return DecisionReasons.FeatureAppMismatch;
+        }
+
         if (!fact.FeatureDefined)
         {
             return DecisionReasons.FeatureDefinitionMissing;

@@ -27,6 +27,11 @@ platform-api (ForwardedHeaders:KnownProxies = IP de Caddy)
 
 ## Reglas
 
+- El **API administrativo** (`/v1/admin*`) tiene además un control de borde por IP en Caddy:
+  `PLATFORM_ADMIN_ALLOWED_IPS` (IPs separadas por espacio; default `127.0.0.1 ::1`). Es una capa
+  adicional al operator token, no un reemplazo de sus scopes; una lista vacía deniega todo admin
+  y una entrada inválida impide cargar Caddy. El detalle está en `deploy/README.md`.
+
 - `PLATFORM_KNOWN_PROXIES` contiene **sólo IPs explícitas** (una o varias separadas por coma).
   Nunca rangos públicos, nunca `0.0.0.0/0`, nunca un wildcard. En stage es la IP del contenedor
   `platform-edge` en la red `platform-edge`:
@@ -37,8 +42,9 @@ platform-api (ForwardedHeaders:KnownProxies = IP de Caddy)
   una IP explícita y bien formada, no que sea pública. El placeholder `172.0.0.1` de la plantilla
   sí se rechaza explícitamente porque no es la IP real de Caddy.
 - **IPv6**: se acepta (validación estructural: grupos hex, `::` a lo sumo una vez, 8 grupos o
-  menos con `::`). Una red docker IPv6 es un despliegue legítimo. La forma IPv4-mapeada
-  (`::ffff:1.2.3.4`) no se acepta: usar la IPv4 explícita o la forma hex completa.
+  menos con `::`; con `::` hacen falta 1-7 grupos explícitos). La dirección no especificada `::`,
+  un `:` simple en los extremos y `:::` se rechazan: no son proxies utilizables. La forma
+  IPv4-mapeada (`::ffff:1.2.3.4`) no se acepta: usar la IPv4 explícita o la forma hex completa.
 - Si queda vacío, la API ignora `X-Forwarded-For` por completo: las particiones de rate limiting
   usan la IP del socket (el proxy). Es seguro pero agrupa a todos los clientes detrás del proxy
   en un solo presupuesto.

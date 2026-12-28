@@ -1,7 +1,5 @@
 using System.Security.Claims;
 
-using Npgsql;
-
 using NexoLaboral.Platform.Api.Contracts;
 using NexoLaboral.Platform.Api.Domain;
 using NexoLaboral.Platform.Api.Infrastructure;
@@ -107,12 +105,10 @@ public static class EntitlementEndpoints
                 "The platform database is not configured.",
                 "database_unavailable");
         }
-        catch (Exception exception) when (
-            exception is NpgsqlException
-                or TimeoutException)
+        catch (Exception exception) when (DatabaseFailures.IsTransient(exception))
         {
             logger.LogError(
-                "Database failure while evaluating entitlements: {ExceptionType}",
+                "Transient database failure while evaluating entitlements: {ExceptionType}",
                 exception.GetType().Name);
 
             return ApiProblems.Create(
@@ -120,6 +116,19 @@ public static class EntitlementEndpoints
                 "Service unavailable",
                 "Entitlement evaluation is temporarily unavailable.",
                 "database_unavailable");
+        }
+        catch (Exception exception) when (DatabaseFailures.IsNonTransient(exception))
+        {
+            logger.LogError(
+                "Non-transient database failure while evaluating entitlements: {ExceptionType} SQLSTATE {SqlState}",
+                exception.GetType().Name,
+                DatabaseFailures.SqlState(exception));
+
+            return ApiProblems.Create(
+                StatusCodes.Status500InternalServerError,
+                "Internal server error",
+                "The request could not be processed.",
+                "internal_error");
         }
     }
 

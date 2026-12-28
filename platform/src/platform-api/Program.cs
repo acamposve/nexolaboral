@@ -1,3 +1,6 @@
+using System.Globalization;
+using System.Net;
+
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.DataProtection;
@@ -92,28 +95,33 @@ builder.Services.AddAuthorizationBuilder()
         .RequireAuthenticatedUser()
         .RequireClaim(PlatformClaimTypes.Scope, PlatformScopes.AuditRead));
 
-WebApplication app = builder.Build();
-
 // Behind Caddy (or any reverse proxy) the socket address is the proxy, not the client. Processing
 // X-Forwarded-For/X-Forwarded-Proto restores the real client IP for the rate-limit partitions.
-// Security: only proxies listed in ForwardedHeaders:KnownProxies are trusted — a client cannot
-// spoof its IP by sending its own X-Forwarded-For, because untrusted proxies' headers are ignored
-// and the proxy itself is a KnownProxy whose header is honored. Caddy sets X-Forwarded-For
-// automatically for every proxied request.
-string? knownProxiesConfig = builder.Configuration["ForwardedHeaders:KnownProxies"];
-if (!string.IsNullOrWhiteSpace(knownProxiesConfig))
+// Security: only proxies explicitly listed in ForwardedHeaders:KnownProxies are trusted. The
+// default loopback networks are cleared, unparseable entries fail startup, and a client cannot
+// spoof its IP by sending its own X-Forwarded-For because untrusted proxies' headers are ignored.
+// Caddy sets X-Forwarded-For automatically for every proxied request.
+IPAddress[] knownProxies = ParseKnownProxies(
+    builder.Configuration["ForwardedHeaders:KnownProxies"]);
+bool useForwardedHeaders = knownProxies.Length > 0;
+if (useForwardedHeaders)
 {
     builder.Services.Configure<ForwardedHeadersOptions>(options =>
     {
         options.ForwardedHeaders = ForwardedHeaders.XForwardedFor | ForwardedHeaders.XForwardedProto;
-        foreach (string proxy in knownProxiesConfig.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+        options.KnownProxies.Clear();
+        options.KnownIPNetworks.Clear();
+        foreach (IPAddress proxy in knownProxies)
         {
-            if (System.Net.IPAddress.TryParse(proxy, out System.Net.IPAddress? proxyAddress))
-            {
-                options.KnownProxies.Add(proxyAddress);
-            }
+            options.KnownProxies.Add(proxy);
         }
     });
+}
+
+WebApplication app = builder.Build();
+
+if (useForwardedHeaders)
+{
     app.UseForwardedHeaders();
 }
 
@@ -122,22 +130,25 @@ app.UseExceptionHandler(errorApp => errorApp.Run(async context =>
     context.Response.StatusCode = StatusCodes.Status500InternalServerError;
     context.Response.ContentType = "application/problem+json; charset=utf-8";
     context.Response.Headers.CacheControl = "no-store";
-    await context.Response.WriteAsJsonAsync(new ProblemDetails
+    ProblemDetails problem = new()
     {
         Status = StatusCodes.Status500InternalServerError,
         Title = "Internal server error",
         Detail = "The request could not be processed.",
         Type = "urn:nexolaboral:problem:internal_error",
-    });
+    };
+    problem.Extensions["code"] = "internal_error";
+    await context.Response.WriteAsJsonAsync(problem);
 }));
 
 app.UseMiddleware<CorrelationIdMiddleware>();
 
-// The rate limiter runs after authentication so its partitions can use the authenticated actor.
-// Endpoint-aware policies (RequireRateLimiting) are enforced by the routing middleware.
+// The rate limiter runs after authentication (so its partitions can use the authenticated actor)
+// and before authorization so anonymous/401 traffic is partitioned by remote IP too. Endpoint
+// policies (RequireRateLimiting) are enforced by the routing middleware.
 app.UseAuthentication();
-app.UseAuthorization();
 app.UseRateLimiter();
+app.UseAuthorization();
 
 app.MapHealthEndpoints();
 app.MapVersionEndpoints();
@@ -147,5 +158,87 @@ app.MapAdminEndpoints();
 app.MapAdminAuditEndpoints();
 
 app.Run();
+
+static IPAddress[] ParseKnownProxies(string? configured)
+{
+    if (string.IsNullOrWhiteSpace(configured))
+    {
+        return [];
+    }
+
+    List<IPAddress> parsed = [];
+    foreach (string raw in configured.Split(
+        ',',
+        StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+    {
+        if (!TryParseKnownProxy(raw, out IPAddress? proxy) || proxy is null)
+        {
+            throw new InvalidOperationException(
+                $"CONFIG_FORWARDED_HEADERS_INVALID: ForwardedHeaders:KnownProxies entry '{raw}' is not a valid explicit IP address.");
+        }
+
+        parsed.Add(proxy);
+    }
+
+    if (parsed.Count == 0)
+    {
+        throw new InvalidOperationException(
+            "CONFIG_FORWARDED_HEADERS_INVALID: ForwardedHeaders:KnownProxies is configured but contains no explicit IP address.");
+    }
+
+    return [.. parsed];
+}
+
+static bool TryParseKnownProxy(string value, out IPAddress? address)
+{
+    address = null;
+    if (string.IsNullOrWhiteSpace(value)
+        || value.Contains('/')
+        || value.Contains('*'))
+    {
+        return false;
+    }
+
+    if (value.Contains(':'))
+    {
+        // Structural parity with deploy/stage-f1/validate-env.sh: IPv4-mapped and unspecified
+        // IPv6 addresses are not accepted as trusted proxies.
+        if (value.Contains('.') || value == "::")
+        {
+            return false;
+        }
+
+        return IPAddress.TryParse(value, out address);
+    }
+
+    string[] octets = value.Split('.');
+    if (octets.Length != 4)
+    {
+        return false;
+    }
+
+    foreach (string octet in octets)
+    {
+        if (octet.Length is 0 or > 3)
+        {
+            return false;
+        }
+
+        foreach (char character in octet)
+        {
+            if (!char.IsAsciiDigit(character))
+            {
+                return false;
+            }
+        }
+
+        if (!byte.TryParse(octet, NumberStyles.None, CultureInfo.InvariantCulture, out _))
+        {
+            return false;
+        }
+    }
+
+    return IPAddress.TryParse(value, out address);
+}
 
 public partial class Program;

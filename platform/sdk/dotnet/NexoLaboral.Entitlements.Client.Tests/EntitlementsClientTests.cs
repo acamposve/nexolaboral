@@ -1,4 +1,5 @@
 using System.Net;
+using System.Text.Json;
 
 using NexoLaboral.Entitlements.Client;
 
@@ -83,6 +84,85 @@ public sealed class EntitlementsClientTests
         Assert.Equal("kill_switch", killed.Source);
 
         EntitlementDecision recovered = await client.EvaluateAsync("avila.sales.invoice.issue");
+        Assert.True(recovered.Allowed);
+        Assert.Equal(2, handler.RequestCount);
+    }
+
+    [Fact]
+    public async Task Evaluate_scopes_cache_by_tenant_from_the_current_token()
+    {
+        string token = TokenFor("11111111-1111-1111-1111-111111111111");
+        int call = 0;
+        using DelegatingHandlerStub handler = new(_ =>
+        {
+            call++;
+            return call == 1
+                ? Responses.Ok(allowed: true)
+                : Responses.Json("""{"decisions":[{"capabilityKey":"avila.sales.invoice.issue","allowed":false,"reason":"plan_entitlement_missing","source":"plan_entitlement"}]}""");
+        });
+        EntitlementsClientOptions options = new()
+        {
+            BaseUrl = "https://platform.test",
+            ServiceToken = () => token,
+        };
+        using EntitlementsClient client = new(new HttpClient(handler), options);
+
+        EntitlementDecision first = await client.EvaluateAsync("avila.sales.invoice.issue");
+        token = TokenFor("22222222-2222-2222-2222-222222222222");
+        EntitlementDecision second = await client.EvaluateAsync("avila.sales.invoice.issue");
+
+        Assert.True(first.Allowed);
+        Assert.False(second.Allowed);
+        Assert.Equal("plan_entitlement", second.Source);
+        Assert.Equal(2, handler.RequestCount);
+    }
+
+    [Fact]
+    public async Task Evaluate_scopes_cache_by_app_from_the_current_token()
+    {
+        string token = TokenFor("11111111-1111-1111-1111-111111111111", "avila");
+        int call = 0;
+        using DelegatingHandlerStub handler = new(_ =>
+        {
+            call++;
+            return call == 1
+                ? Responses.Ok(allowed: true)
+                : Responses.Json("""{"decisions":[{"capabilityKey":"avila.sales.invoice.issue","allowed":false,"reason":"feature_app_mismatch","source":"feature_definition"}]}""");
+        });
+        EntitlementsClientOptions options = new()
+        {
+            BaseUrl = "https://platform.test",
+            ServiceToken = () => token,
+        };
+        using EntitlementsClient client = new(new HttpClient(handler), options);
+
+        EntitlementDecision first = await client.EvaluateAsync("avila.sales.invoice.issue");
+        token = TokenFor("11111111-1111-1111-1111-111111111111", "bplaboral");
+        EntitlementDecision second = await client.EvaluateAsync("avila.sales.invoice.issue");
+
+        Assert.True(first.Allowed);
+        Assert.False(second.Allowed);
+        Assert.Equal(2, handler.RequestCount);
+    }
+
+    [Fact]
+    public async Task Evaluate_does_not_cache_kill_switch_when_only_reason_is_present()
+    {
+        int call = 0;
+        using DelegatingHandlerStub handler = new(_ =>
+        {
+            call++;
+            return call == 1
+                ? Responses.Json("""{"decisions":[{"capabilityKey":"avila.sales.invoice.issue","allowed":false,"reason":"kill_switch_active"}]}""")
+                : Responses.Ok(allowed: true);
+        });
+        using EntitlementsClient client = CreateClient(handler);
+
+        EntitlementDecision killed = await client.EvaluateAsync("avila.sales.invoice.issue");
+        EntitlementDecision recovered = await client.EvaluateAsync("avila.sales.invoice.issue");
+
+        Assert.False(killed.Allowed);
+        Assert.Equal("kill_switch_active", killed.Reason);
         Assert.True(recovered.Allowed);
         Assert.Equal(2, handler.RequestCount);
     }
@@ -219,6 +299,23 @@ public sealed class EntitlementsClientTests
         await client.EvaluateAsync("avila.sales.invoice.issue");
 
         Assert.Equal(2, handler.RequestCount);
+    }
+
+    private static string TokenFor(string tenantId, string appKey = "avila")
+    {
+        byte[] payload = JsonSerializer.SerializeToUtf8Bytes(new
+        {
+            app = appKey,
+            tid = tenantId,
+            iat = 0,
+            exp = 0,
+            jti = Guid.NewGuid().ToString("N"),
+        });
+        string encoded = Convert.ToBase64String(payload)
+            .TrimEnd('=')
+            .Replace('+', '-')
+            .Replace('/', '_');
+        return $"v1.{encoded}.signature";
     }
 
     private static EntitlementsClient CreateClient(DelegatingHandlerStub handler)

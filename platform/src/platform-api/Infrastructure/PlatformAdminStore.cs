@@ -274,7 +274,8 @@ public sealed class PlatformAdminStore
                         TenantFeatureFlagEnabled: flagEnabled,
                         TenantFeatureFlagEffectiveFrom: flagFrom,
                         TenantFeatureFlagExpiresAt: flagExpires,
-                        KillSwitchActive: killSwitchKeys.Length > 0),
+                        KillSwitchActive: killSwitchKeys.Length > 0,
+                        FeatureAppMismatch: false),
                     killSwitchKeys));
             }
         }
@@ -309,7 +310,7 @@ public sealed class PlatformAdminStore
                 KillSwitchActive: row.Facts.KillSwitchActive,
                 Allowed: decision.Allowed,
                 Reason: decision.Reason,
-                Source: SourceFor(decision.Reason)));
+                Source: decision.Source));
         }
 
         return new AdminTenantFeaturesResponse(
@@ -1724,22 +1725,6 @@ public sealed class PlatformAdminStore
             throw AdminOperationException.BadRequest(code, "expiresAt must be after effectiveFrom.");
         }
     }
-
-    private static string SourceFor(string reason) =>
-        reason switch
-        {
-            DecisionReasons.Allowed => "effective",
-            DecisionReasons.KillSwitchActive => "kill_switch",
-            DecisionReasons.TenantNotActive => "tenant_status",
-            DecisionReasons.PlanMissing => "plan",
-            DecisionReasons.PlanEntitlementMissing => "plan_entitlement",
-            DecisionReasons.TenantEntitlementMissing => "tenant_entitlement",
-            DecisionReasons.TenantEntitlementInactive => "tenant_entitlement",
-            DecisionReasons.FeatureDefinitionMissing => "feature_definition",
-            DecisionReasons.FeatureDisabled => "feature_flag",
-            DecisionReasons.EvaluationFactMissing => "evaluation",
-            _ => "unknown",
-        };
 
     private sealed record IdempotencyRecord(
         string RequestHash,

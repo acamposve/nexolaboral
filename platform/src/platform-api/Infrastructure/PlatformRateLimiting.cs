@@ -1,5 +1,6 @@
 using System.Threading.RateLimiting;
 
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.RateLimiting;
 
 using NexoLaboral.Platform.Api.Security;
@@ -42,19 +43,24 @@ public static class PlatformRateLimiting
                 }
 
                 context.HttpContext.Response.ContentType = "application/problem+json; charset=utf-8";
-                await context.HttpContext.Response.WriteAsJsonAsync(
-                    new Microsoft.AspNetCore.Mvc.ProblemDetails
-                    {
-                        Status = StatusCodes.Status429TooManyRequests,
-                        Title = "Too many requests",
-                        Detail = "The rate limit for this actor and origin was exceeded.",
-                        Type = "urn:nexolaboral:problem:rate_limited",
-                    },
-                    cancellationToken);
+                Microsoft.AspNetCore.Mvc.ProblemDetails problem = new()
+                {
+                    Status = StatusCodes.Status429TooManyRequests,
+                    Title = "Too many requests",
+                    Detail = "The rate limit for this actor and origin was exceeded.",
+                    Type = "urn:nexolaboral:problem:rate_limited",
+                };
+                problem.Extensions["code"] = "rate_limited";
+                await context.HttpContext.Response.WriteAsJsonAsync(problem, cancellationToken);
             };
 
             options.AddPolicy(PlatformRateLimiting.AdminPolicy, context =>
             {
+                if (!limits.Enabled)
+                {
+                    return RateLimitPartition.GetNoLimiter("disabled");
+                }
+
                 string actor = context.User.FindFirst(PlatformClaimTypes.Subject)?.Value ?? "anonymous";
                 string origin = context.Connection.RemoteIpAddress?.ToString() ?? "unknown";
                 return RateLimitPartition.GetFixedWindowLimiter(
@@ -69,6 +75,11 @@ public static class PlatformRateLimiting
 
             options.AddPolicy(PlatformRateLimiting.EvaluatePolicy, context =>
             {
+                if (!limits.Enabled)
+                {
+                    return RateLimitPartition.GetNoLimiter("disabled");
+                }
+
                 string app = context.User.FindFirst(PlatformClaimTypes.AppKey)?.Value ?? "anonymous";
                 string tenant = context.User.FindFirst(PlatformClaimTypes.TenantId)?.Value ?? "anonymous";
                 string origin = context.Connection.RemoteIpAddress?.ToString() ?? "unknown";
@@ -84,14 +95,35 @@ public static class PlatformRateLimiting
 
             options.GlobalLimiter = PartitionedRateLimiter.Create<HttpContext, string>(context =>
             {
-                // Health, version and anonymous endpoints are not rate limited; the fallback
-                // limiter only applies to authenticated traffic not covered by a group policy.
-                if (context.User.Identity?.IsAuthenticated != true)
+                if (!limits.Enabled)
+                {
+                    return RateLimitPartition.GetNoLimiter("disabled");
+                }
+
+                // Health, version and other explicitly anonymous endpoints are never limited.
+                if (context.GetEndpoint()?.Metadata.GetMetadata<IAllowAnonymous>() is not null)
                 {
                     return RateLimitPartition.GetNoLimiter("anonymous");
                 }
 
-                return RateLimitPartition.GetNoLimiter("unpartitioned");
+                // Authenticated traffic not covered by an endpoint policy is unpartitioned today.
+                if (context.User.Identity?.IsAuthenticated == true)
+                {
+                    return RateLimitPartition.GetNoLimiter("unpartitioned");
+                }
+
+                // A missing/invalid token would answer 401. Partition those attempts by remote IP
+                // so an unauthenticated caller cannot hammer authentication without a budget. The
+                // rate limiter runs before authorization, so this applies to the 401 path.
+                string origin = context.Connection.RemoteIpAddress?.ToString() ?? "unknown";
+                return RateLimitPartition.GetFixedWindowLimiter(
+                    $"unauthenticated:{origin}",
+                    _ => new FixedWindowRateLimiterOptions
+                    {
+                        PermitLimit = Math.Max(1, limits.UnauthenticatedPermitLimit),
+                        Window = TimeSpan.FromSeconds(Math.Max(1, limits.UnauthenticatedWindowSeconds)),
+                        QueueLimit = 0,
+                    });
             });
         });
 

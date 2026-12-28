@@ -17,9 +17,9 @@ control plane. No modifica ningún repositorio de aplicación.
 
 | Regla | Contrato | Implementación de referencia |
 |---|---|---|
-| Caché | TTL máximo 60 s por (app, tenant, capability) | `cacheTtlMs` (default 30 000, máximo 60 000) |
+| Caché | TTL máximo 60 s por (app, tenant, capability) | `cacheTtlMs` (default 30 000, máximo 60 000); app y tenant se leen del payload del token vigente |
 | Fail-closed | Error de red, timeout, 5xx o respuesta malformada ⇒ `denied` con `source: "fail_closed"` | `EntitlementsClient.evaluate()` |
-| Kill switch | Un kill switch activo ⇒ `denied` con `source: "kill_switch"`, sin cachear el resultado positivo previo | El evaluador del API ya lo hace; el cliente no cachea respuestas con kill switch activo |
+| Kill switch | Un kill switch activo ⇒ `denied` con `reason: "kill_switch_active"` y `source: "kill_switch"`, sin cachear el resultado positivo previo | El evaluador del API ya lo hace; el cliente no cachea si `source == "kill_switch"` **o** `reason == "kill_switch_active"` |
 
 ## Middleware de referencia (TypeScript)
 
@@ -69,13 +69,17 @@ if (!decision.allowed) {
 ### Comportamiento detallado
 
 1. **Caché**: la primera evaluación consulta el API; el resultado se cachea por `cacheTtlMs`
-   (máximo 60 000 ms, se clampea). Las siguientes evaluaciones de la misma capability dentro del
-   TTL no generan tráfico de red.
+   (máximo 60 000 ms, se clampea). La clave incluye `app` y `tenant` extraídos del payload del
+   service token vigente (sólo para particionar la caché local; la firma la valida el API) y la
+   capability, de modo que dos tenants o dos apps que compartan cliente nunca comparten una
+   decisión. Las siguientes evaluaciones de la misma capability para el mismo scope dentro del TTL
+   no generan tráfico de red.
 2. **Fail-closed**: si `fetch` lanza (red caída), responde 5xx, o el cuerpo no parsea, el cliente
    devuelve `{ allowed: false, source: "fail_closed" }` y NO cachea el error.
-3. **Kill switch**: si la respuesta incluye `killSwitchActive: true` para la capability, el
-   resultado se devuelve con `source: "kill_switch"` y no se cachea (un kill switch puede
-   desactivarse en cualquier momento; cachearlo retrasaría la propagación).
+3. **Kill switch**: la respuesta trae `reason: "kill_switch_active"` y `source: "kill_switch"`.
+   El resultado no se cachea (un kill switch puede desactivarse en cualquier momento; cachearlo
+   retrasaría la propagación). Los clientes reconocen cualquiera de los dos marcadores para no
+   depender de un campo ausente en una respuesta antigua.
 4. **Correlación**: cada request lleva `X-Correlation-ID` generado por el cliente; la respuesta
    expone el correlation id efectivo para trazabilidad.
 5. **429**: ante `429 Too Many Requests`, el cliente NO reintenta automáticamente (el API ya

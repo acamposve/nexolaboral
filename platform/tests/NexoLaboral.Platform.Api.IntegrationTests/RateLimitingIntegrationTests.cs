@@ -69,6 +69,55 @@ public sealed class RateLimitingIntegrationTests
     }
 
     [SkippableFact]
+    public async Task Unauthenticated_requests_are_partitioned_by_ip_on_the_401_path()
+    {
+        Skip.If(!this.fixture.IsConfigured, "Integration database is not configured.");
+
+        using WebApplicationFactory<Program> factory = this.fixture.CreateFactoryWithOverrides(
+            new Dictionary<string, string?>
+            {
+                ["RateLimiting:UnauthenticatedPermitLimit"] = "1",
+                ["RateLimiting:UnauthenticatedWindowSeconds"] = "60",
+            });
+        using HttpClient client = factory.CreateClient();
+
+        using HttpResponseMessage first = await client.GetAsync("/v1/catalogs/countries");
+        using HttpResponseMessage second = await client.GetAsync("/v1/catalogs/countries");
+
+        Assert.Equal(HttpStatusCode.Unauthorized, first.StatusCode);
+        Assert.Equal(HttpStatusCode.TooManyRequests, second.StatusCode);
+        Assert.True(second.Headers.Contains("Retry-After"));
+        string body = await second.Content.ReadAsStringAsync();
+        Assert.Contains("rate_limited", body);
+    }
+
+    [SkippableFact]
+    public async Task Disabled_rate_limiting_does_not_reject_bursts()
+    {
+        Skip.If(!this.fixture.IsConfigured, "Integration database is not configured.");
+
+        using WebApplicationFactory<Program> factory = this.fixture.CreateFactoryWithOverrides(
+            new Dictionary<string, string?>
+            {
+                ["RateLimiting:Enabled"] = "false",
+                ["RateLimiting:AdminPermitLimit"] = "1",
+                ["RateLimiting:AdminWindowSeconds"] = "60",
+            });
+        using HttpClient client = factory.CreateClient();
+        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue(
+            "Bearer",
+            this.fixture.CreateOperatorToken("platform.admin"));
+
+        for (int attempt = 1; attempt <= 5; attempt++)
+        {
+            using HttpRequestMessage request = new(HttpMethod.Get, "/v1/admin/tenants");
+            request.Headers.Add("X-Correlation-ID", $"disabled-rate-{attempt}");
+            using HttpResponseMessage response = await client.SendAsync(request);
+            Assert.NotEqual(HttpStatusCode.TooManyRequests, response.StatusCode);
+        }
+    }
+
+    [SkippableFact]
     public async Task Evaluate_burst_gets_429_with_correlation_and_retry_after()
     {
         Skip.If(!this.fixture.IsConfigured, "Integration database is not configured.");

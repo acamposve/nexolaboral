@@ -158,3 +158,5 @@ jobs:
         run: |
           cp deploy/.env.example deploy/.env
           docker compose -f deploy/compose.stage.yml config --quiet
+      - name: Stage env guard self-test
+        run: bash deploy/stage-f1/validate-env.sh --self-test
