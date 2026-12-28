@@ -819,6 +819,173 @@ public sealed class AdminIntegrationTests
         Assert.Equal(6, seenIds.Count);
     }
 
+    [SkippableFact]
+    public async Task Audit_pagination_with_tenant_app_and_bounded_window_is_complete()
+    {
+        Skip.If(!this.fixture.IsConfigured, "Integration database is not configured.");
+        string suffix = Guid.NewGuid().ToString("N")[..10];
+        string correlationId = $"combined-{suffix}";
+        string setupCorrelationId = $"combined-setup-{suffix}";
+
+        using HttpClient client = this.fixture.CreateClient(
+            this.fixture.CreateOperatorToken("platform.admin", "platform.audit.read"));
+
+        // The tenant creation is audited with a different correlation id so the assertions below
+        // only see the rows this test inserts.
+        using HttpResponseMessage tenantResponse = await SendJsonAsync(
+            client,
+            HttpMethod.Post,
+            "/v1/admin/tenants",
+            new { name = $"Combined filters tenant {suffix}" },
+            setupCorrelationId,
+            $"combined-tenant-{suffix}");
+        tenantResponse.EnsureSuccessStatusCode();
+        AdminTenantDto? tenant = await tenantResponse.Content.ReadFromJsonAsync<AdminTenantDto>();
+        Assert.NotNull(tenant);
+
+        await using Npgsql.NpgsqlConnection migratorConnection = new(this.fixture.MigratorConnection!);
+        await migratorConnection.OpenAsync();
+
+        // Resolve the seeded app ids (migration 0001 seeds avila, bplaboral, convenciones).
+        Guid avilaAppId;
+        Guid convencionesAppId;
+        await using (Npgsql.NpgsqlCommand lookupApps = new(
+            "SELECT key, id FROM platform.apps WHERE key IN ('avila', 'convenciones')",
+            migratorConnection))
+        {
+            await using Npgsql.NpgsqlDataReader appReader = await lookupApps.ExecuteReaderAsync();
+            avilaAppId = Guid.Empty;
+            convencionesAppId = Guid.Empty;
+            while (await appReader.ReadAsync())
+            {
+                if (appReader.GetString(0) == "avila")
+                {
+                    avilaAppId = appReader.GetGuid(1);
+                }
+                else
+                {
+                    convencionesAppId = appReader.GetGuid(1);
+                }
+            }
+        }
+
+        Assert.NotEqual(Guid.Empty, avilaAppId);
+        Assert.NotEqual(Guid.Empty, convencionesAppId);
+
+        // Timestamps are truncated to microseconds because timestamptz stores microseconds and
+        // .NET ticks include 100 ns units that PostgreSQL would round, breaking equality asserts.
+        DateTimeOffset windowStart = TruncateToMicroseconds(DateTimeOffset.UtcNow.AddMinutes(-10));
+        DateTimeOffset insideTimestamp = TruncateToMicroseconds(DateTimeOffset.UtcNow.AddMinutes(-5));
+        DateTimeOffset windowEnd = TruncateToMicroseconds(DateTimeOffset.UtcNow.AddMinutes(10));
+
+        // 8 rows inside the window: 5 for (tenant, avila) sharing one timestamp (tie) and 3 for
+        // (tenant, convenciones) sharing another. 2 more rows sit outside the window (before the
+        // start, after the end) and must never be returned. The combined-filter query is
+        // tenantId + appKey + occurredAfter + occurredBefore with the (occurred_at, id) cursor.
+        (Guid appId, DateTimeOffset occurredAt)[] inserts =
+        [
+            (avilaAppId, insideTimestamp),
+            (avilaAppId, insideTimestamp),
+            (avilaAppId, insideTimestamp),
+            (avilaAppId, insideTimestamp),
+            (avilaAppId, insideTimestamp),
+            (convencionesAppId, insideTimestamp.AddSeconds(1)),
+            (convencionesAppId, insideTimestamp.AddSeconds(1)),
+            (convencionesAppId, insideTimestamp.AddSeconds(1)),
+            (avilaAppId, windowStart.AddMinutes(-1)),        // before the window: excluded
+            (convencionesAppId, windowEnd.AddMinutes(1)),    // after the window: excluded
+        ];
+
+        await using Npgsql.NpgsqlTransaction insertTransaction = await migratorConnection.BeginTransactionAsync();
+        foreach ((Guid appId, DateTimeOffset occurredAt) in inserts)
+        {
+            await using Npgsql.NpgsqlCommand insertRow = new(
+                """
+                INSERT INTO platform.entitlement_changes
+                    (tenant_id, app_id, capability_key, change_type, actor_subject, reason, correlation_id, occurred_at)
+                VALUES
+                    (@tenant, @app, @capability, 'test.combined_filters', 'integration-test', 'combined filter test', @correlation, @occurred)
+                """,
+                migratorConnection,
+                insertTransaction);
+            insertRow.Parameters.AddWithValue("tenant", tenant.Id);
+            insertRow.Parameters.AddWithValue("app", appId);
+            insertRow.Parameters.AddWithValue("capability", $"avila.test.combined.{Guid.NewGuid():N}");
+            insertRow.Parameters.AddWithValue("correlation", correlationId);
+            insertRow.Parameters.AddWithValue("occurred", occurredAt);
+            await insertRow.ExecuteNonQueryAsync();
+        }
+
+        await insertTransaction.CommitAsync();
+
+        HashSet<string> seenIds = [];
+        DateTimeOffset? cursorOccurredAt = null;
+        string? cursorId = null;
+        int pages = 0;
+
+        // Paginate 3 rows at a time (5 expected rows => 2 pages: 3 + 2). Every page keeps the
+        // combined filter: tenantId + appKey + occurredAfter + occurredBefore. The cursor carries
+        // the (occurred_at, id) of the last row of the previous page in occurredBefore/cursorId;
+        // the window end is only used on the first page because every row before the cursor is
+        // inside the window by construction, and the endpoint rejects a duplicated occurredBefore.
+        while (true)
+        {
+            string path = $"/v1/admin/changes?tenantId={tenant.Id}&appKey=avila"
+                + $"&correlationId={correlationId}"
+                + $"&occurredAfter={Uri.EscapeDataString(windowStart.ToString("O"))}"
+                + $"&occurredBefore={Uri.EscapeDataString((cursorOccurredAt ?? windowEnd).ToString("O"))}"
+                + "&limit=3";
+            if (cursorId is not null)
+            {
+                path += $"&cursorId={cursorId}";
+            }
+
+            using HttpResponseMessage pageResponse = await client.GetAsync(path);
+            pageResponse.EnsureSuccessStatusCode();
+            List<JsonElement>? rows = await pageResponse.Content.ReadFromJsonAsync<List<JsonElement>>();
+            Assert.NotNull(rows);
+            Assert.True(rows.Count <= 3);
+
+            foreach (JsonElement change in rows)
+            {
+                string changeId = change.GetProperty("id").GetString()!;
+                Assert.True(seenIds.Add(changeId), $"Row {changeId} appeared twice.");
+                Assert.Equal("avila", change.GetProperty("appKey").GetString());
+                Assert.Equal(tenant.Id, change.GetProperty("tenantId").GetGuid());
+            }
+
+            pages++;
+            if (rows.Count < 3)
+            {
+                break;
+            }
+
+            cursorOccurredAt = rows[^1].GetProperty("occurredAt").GetDateTimeOffset();
+            cursorId = rows[^1].GetProperty("id").GetString();
+            Assert.True(pages < 10, "Pagination did not terminate.");
+        }
+
+        Assert.Equal(2, pages);
+        Assert.Equal(5, seenIds.Count);
+
+        // Gap check: the convenciones rows share the correlation id but not the app filter, so
+        // they must be absent from every page; the outside-window rows must be absent too.
+        using HttpResponseMessage convencionesResponse = await client.GetAsync(
+            $"/v1/admin/changes?tenantId={tenant.Id}&appKey=convenciones&correlationId={correlationId}"
+            + $"&occurredAfter={Uri.EscapeDataString(windowStart.ToString("O"))}"
+            + $"&occurredBefore={Uri.EscapeDataString(windowEnd.ToString("O"))}&limit=10");
+        convencionesResponse.EnsureSuccessStatusCode();
+        List<JsonElement>? convencionesRows =
+            await convencionesResponse.Content.ReadFromJsonAsync<List<JsonElement>>();
+        Assert.NotNull(convencionesRows);
+        Assert.Equal(3, convencionesRows.Count);
+        Assert.All(
+            convencionesRows,
+            row => Assert.Equal("convenciones", row.GetProperty("appKey").GetString()));
+        Assert.Equal(0, convencionesRows.Select(row => row.GetProperty("id").GetString())
+            .Count(id => seenIds.Contains(id!)));
+    }
+
     private static DateTimeOffset TruncateToMicroseconds(DateTimeOffset value)
     {
         long ticks = value.UtcTicks;

@@ -9,6 +9,9 @@ plataforma y la integración.
 
 - [ ] Stage levantado: `docker compose -f deploy/compose.stage.yml up -d` con `deploy/.env`
       completado desde `env.stage-f1.example`.
+- [ ] Guarda de configuración pasada: `sh deploy/stage-f1/validate-env.sh` imprime `OK`
+      (rechaza placeholders `REPLACE_WITH_*` y `172.0.0.1` en `PLATFORM_KNOWN_PROXIES` antes de
+      levantar el stack).
 - [ ] Migraciones aplicadas (`scripts/migrate.sh` sin pendientes).
 - [ ] `/health` y `/health/ready` responden 200 a través de Caddy.
 - [ ] `/version` reporta el `PLATFORM_COMMIT` desplegado.
