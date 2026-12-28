@@ -9,6 +9,7 @@ public static class AdminAuditEndpoints
     {
         endpoints.MapGet("/v1/admin/changes", ListChangesAsync)
             .RequireAuthorization(PlatformPolicies.AuditRead)
+            .RequireRateLimiting(PlatformRateLimiting.AdminPolicy)
             .WithName("AdminListChanges")
             .WithTags("Admin");
 

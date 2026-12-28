@@ -53,10 +53,21 @@ builder.Services.AddSingleton<EntitlementEvaluator>();
 builder.Services.AddSingleton<BuildInfo>();
 builder.Services.AddProblemDetails();
 
+// Idempotency retention: purges expired platform.idempotency_keys rows on the admin connection.
+// Disabled in Development so local runs without a database do not log a purge warning every cycle.
+builder.Services.Configure<IdempotencyRetentionOptions>(
+    builder.Configuration.GetSection(IdempotencyRetentionOptions.SectionName));
+if (!builder.Environment.IsDevelopment())
+{
+    builder.Services.AddHostedService<IdempotencyRetentionJob>();
+}
+
 builder.Services.Configure<ServiceTokenOptions>(
     builder.Configuration.GetSection("Platform:ServiceTokens"));
 builder.Services.Configure<OperatorTokenOptions>(
     builder.Configuration.GetSection("Platform:OperatorTokens"));
+
+builder.Services.AddPlatformRateLimiting(builder.Configuration);
 
 builder.Services
     .AddAuthentication(ServiceTokenDefaults.AuthenticationScheme)
@@ -97,6 +108,12 @@ app.UseExceptionHandler(errorApp => errorApp.Run(async context =>
 }));
 
 app.UseMiddleware<CorrelationIdMiddleware>();
+
+// The rate limiter runs after authentication so its partitions can use the authenticated actor.
+// Endpoint-aware policies (RequireRateLimiting) are enforced by the routing middleware.
+app.UseAuthentication();
+app.UseAuthorization();
+app.UseRateLimiter();
 
 app.MapHealthEndpoints();
 app.MapVersionEndpoints();

@@ -119,6 +119,19 @@ reproduce la respuesta original y con un request distinto devuelve `409`. `X-Cor
 valida estrictamente: ausente se genera, presente e inválido devuelve `400`. La regla de
 idempotencia, el TTL de 24 horas y los grants están en [docs/DB_ROLES.md](docs/DB_ROLES.md).
 
+F0.3 añade hardening operativo:
+
+- **Retención de idempotencia**: `IdempotencyRetentionJob` purga las claves expiradas (intervalo y
+  gracia configurables en `IdempotencyRetention`); una clave expirada no rehidrata respuestas
+  antiguas, la mutación se ejecuta de nuevo.
+- **Rate limiting**: `/v1/admin` y `/v1/admin/changes` se limitan por actor+IP (default 60/min) y
+  `/v1/entitlements/evaluate` por app+tenant+IP (default 300/min); configurable en `RateLimiting`.
+  El 429 incluye `Retry-After`, `X-Correlation-ID` y cuerpo `problem+json`.
+- **Contrato de integración**: las apps evalúan entitlements con el middleware de referencia
+  [sdk/typescript/entitlements-client.ts](sdk/typescript/entitlements-client.ts) — caché TTL ≤ 60 s,
+  fail-closed y kill switch sin cachear. Detalles en
+  [docs/SDK_INTEGRATION_CONTRACT.md](docs/SDK_INTEGRATION_CONTRACT.md).
+
 El contrato completo está en [docs/openapi/platform-api.v1.yaml](docs/openapi/platform-api.v1.yaml).
 La cadena de evaluación es: kill switch → estado del tenant → entitlement del plan → concesión del
 tenant → definición de feature → flag efectivo; ante duda, deniega. La auditoría se escribe en la
@@ -141,14 +154,16 @@ El detalle está en [docs/AUDIT_STAGE.md](docs/AUDIT_STAGE.md). F0.2 no modifica
   sin auto-merge y sin pushes directos, force-push ni borrado.
 - El único bypass es el usuario `acamposve`, limitado a la regla de Pull Request. El propietario
   es el único que revisa y hace merge; ningún agente ni automatización hace merge.
-- Cada cambio entra por una rama y un PR. El PR #4 está abierto y **no se ha mergeado**.
+- Cada cambio entra por una rama y un PR. El PR #5 (F0.3) está abierto y **no se ha mergeado**.
 
 ## Próximos pasos
 
-1. Revisión y aprobación de F0.2: idempotencia, correlación estricta, UI administrativa y contrato
-   OIDC.
+1. Revisión y aprobación de F0.3: retención de idempotencia, rate limiting, dashboard CRUD y
+   contrato de integración para las apps.
 2. Implementar el contrato OIDC/BFF, MFA y sesiones revocables; retirar gradualmente los puentes
    HMAC.
-3. Rate limiting, revocación de tokens, edición de vigencias y UI de entitlements de plan.
+3. Revocación de tokens, edición de vigencias y UI de entitlements de plan; calibrar los límites de
+   rate limiting con métricas de stage.
 4. Implementar RLS en BP Laboral y decidir multi-company en Convenciones.
-5. Integrar las aplicaciones al control plane y avanzar al stage unificado.
+5. Integrar las aplicaciones al control plane usando el contrato de integración y avanzar al stage
+   unificado.
