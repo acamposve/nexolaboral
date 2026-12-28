@@ -50,7 +50,9 @@ Las variables están documentadas en `.env.example`. Las importantes:
   `/v1/admin*`. Default `127.0.0.1 ::1` (sólo loopback). Agregar la IP de egreso del operador para
   usar el API administrativo o el dashboard desde fuera del host. Caddy usa el IP real de la
   conexión, no `X-Forwarded-For`; una lista vacía deniega todo `/v1/admin*` (fail-closed) y una
-  entrada inválida impide que Caddy cargue la configuración.
+  entrada inválida impide que Caddy cargue la configuración. La conducta se verifica sin secretos
+  con `sh deploy/stage-f1/verify-admin-allowlist.sh` y se documenta en
+  `deploy/stage-f1/SMOKE_CHECKLIST.md` §4.
 - `PLATFORM_COMMIT`: commit expuesto por `/version`.
 - `PLATFORM_KNOWN_PROXIES`: IPs (separadas por coma) de los proxies de confianza para
   `X-Forwarded-For`. En stage, la IP del contenedor `platform-caddy` en la red `platform-edge`

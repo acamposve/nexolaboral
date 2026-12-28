@@ -284,6 +284,68 @@ public sealed class AdminIntegrationTests
     }
 
     [SkippableFact]
+    public async Task Expired_idempotency_key_does_not_rehydrate_the_old_response()
+    {
+        Skip.If(!this.fixture.IsConfigured, "Integration database is not configured.");
+        string suffix = Guid.NewGuid().ToString("N")[..10];
+        string name = $"Expired idempotency tenant {suffix}";
+        string key = $"expired-idem-{suffix}";
+        string firstCorrelation = $"expired-idem-first-{suffix}";
+        string secondCorrelation = $"expired-idem-second-{suffix}";
+
+        using HttpClient client = this.fixture.CreateClient(
+            this.fixture.CreateOperatorToken("platform.admin", "platform.audit.read"));
+
+        using HttpResponseMessage first = await SendJsonAsync(
+            client,
+            HttpMethod.Post,
+            "/v1/admin/tenants",
+            new { name, planCode = (string?)null, status = "active" },
+            firstCorrelation,
+            key);
+        Assert.Equal(HttpStatusCode.Created, first.StatusCode);
+        Assert.False(first.Headers.Contains("Idempotency-Replayed"));
+        AdminTenantDto firstTenant = (await first.Content.ReadFromJsonAsync<AdminTenantDto>())!;
+
+        // Move the stored idempotency row into the past. No scheduler is invoked: the retry itself
+        // must treat the expired record as absent, delete it and execute the mutation again.
+        await using Npgsql.NpgsqlConnection migratorConnection = new(this.fixture.MigratorConnection!);
+        await migratorConnection.OpenAsync();
+        await using (Npgsql.NpgsqlCommand expire = new(
+            "UPDATE platform.idempotency_keys "
+            + "SET created_at = now() - interval '2 days', expires_at = now() - interval '1 minute' "
+            + "WHERE idempotency_key = @key",
+            migratorConnection))
+        {
+            expire.Parameters.AddWithValue("key", key);
+            Assert.Equal(1, await expire.ExecuteNonQueryAsync());
+        }
+
+        using HttpResponseMessage second = await SendJsonAsync(
+            client,
+            HttpMethod.Post,
+            "/v1/admin/tenants",
+            new { name, planCode = (string?)null, status = "active" },
+            secondCorrelation,
+            key);
+        Assert.Equal(HttpStatusCode.Created, second.StatusCode);
+        Assert.False(second.Headers.Contains("Idempotency-Replayed"));
+        Assert.Equal(secondCorrelation, second.Headers.GetValues("X-Correlation-ID").Single());
+        AdminTenantDto secondTenant = (await second.Content.ReadFromJsonAsync<AdminTenantDto>())!;
+
+        Assert.NotEqual(firstTenant.Id, secondTenant.Id);
+        Assert.Equal(name, secondTenant.Name);
+
+        using HttpResponseMessage replayAudit = await client.GetAsync(
+            $"/v1/admin/changes?correlationId={secondCorrelation}");
+        replayAudit.EnsureSuccessStatusCode();
+        List<AdminAuditChangeDto>? secondChanges =
+            await replayAudit.Content.ReadFromJsonAsync<List<AdminAuditChangeDto>>();
+        Assert.NotNull(secondChanges);
+        Assert.Single(secondChanges, change => change.ChangeType == "tenant.created");
+    }
+
+    [SkippableFact]
     public async Task Concurrent_same_idempotency_key_creates_one_tenant_and_replays_once()
     {
         Skip.If(!this.fixture.IsConfigured, "Integration database is not configured.");

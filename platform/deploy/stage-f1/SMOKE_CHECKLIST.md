@@ -31,10 +31,12 @@ plataforma y la integración.
 
 ## 2. Kill switch del worker (antes de cualquier flag)
 
-Denegación por defecto: primero el freno, después el acelerador.
+Denegación por defecto: primero el freno, después el acelerador. La capability del worker es
+`convenciones.worker.process` y el handoff operativo está en
+[`docs/F1_CONVENCIONES_PR_HANDOFF.md`](../../docs/F1_CONVENCIONES_PR_HANDOFF.md).
 
-- [ ] Kill switch creado para la capability del worker de Convenciones vía
-      `PUT /v1/admin/kill-switches/{capabilityKey}` con `enabled: true` y `reason`.
+- [ ] Kill switch creado para `convenciones.worker.process` vía
+      `PUT /v1/admin/kill-switches/convenciones.worker.process` con `enabled: true` y `reason`.
 - [ ] Con el kill switch activo, `POST /v1/entitlements/evaluate` devuelve
       `allowed: false, source: "kill_switch"` aunque el plan y el entitlement lo permitan.
 - [ ] El SDK (TypeScript o .NET) no cachea la decisión de kill switch: al desactivarlo, la
@@ -53,6 +55,11 @@ Denegación por defecto: primero el freno, después el acelerador.
 
 ## 4. Humo de borde y auditoría
 
+- [ ] `PLATFORM_ADMIN_ALLOWED_IPS` verificado sin secretos: desde una IP **no** incluida en la
+      allowlist, `GET /v1/admin/tenants` a través de Caddy responde `403`; desde una IP autorizada
+      la request llega al API (sin operator token responde `401`, no `403`). Evidencia local:
+      `sh deploy/stage-f1/verify-admin-allowlist.sh` (403 del borde y 200 del upstream de prueba).
+      En stage, capturar sólo status/correlation, nunca tokens.
 - [ ] `X-Forwarded-For` del cliente llega a la API (partición de rate limiting por IP real);
       un header falsificado desde Internet no cambia la partición (`FORWARDED_HEADERS.md`).
 - [ ] Los cambios administrativos del alta aparecen en `/v1/admin/changes` con
