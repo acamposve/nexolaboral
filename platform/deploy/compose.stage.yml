@@ -6,6 +6,8 @@
 #
 # Usage:
 #   cp deploy/.env.example deploy/.env     # then replace placeholders
+#   sh deploy/stage-f1/validate-env.sh     # fail-closed guard: rejects REPLACE_WITH_* and 172.0.0.1
+#                                          # in PLATFORM_KNOWN_PROXIES before the stack starts
 #   docker compose -f deploy/compose.stage.yml up -d platform-postgres
 #   docker compose -f deploy/compose.stage.yml --profile tools run --rm platform-migrator
 #   docker compose -f deploy/compose.stage.yml up -d --build platform-api platform-dashboard platform-edge
