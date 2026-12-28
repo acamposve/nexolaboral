@@ -1,8 +1,12 @@
+import { buildAuditQuery } from "./lib/audit";
 import type {
   AdminApp,
+  AdminAuditChange,
   AdminTenant,
+  AdminTenantApp,
   AdminTenantFeatures,
   ApiResult,
+  AuditFilters,
   HealthResponse,
   VersionResponse,
 } from "./types";
@@ -19,23 +23,28 @@ export class ApiError extends Error {
   }
 }
 
-function newCorrelationId(): string {
+function newRandomId(prefix: string): string {
   if (typeof crypto !== "undefined" && typeof crypto.randomUUID === "function") {
     return crypto.randomUUID();
   }
 
-  // HTTP stage hosts are not secure contexts; correlation is an audit locator, not a secret.
-  return `web-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
+  // HTTP stage hosts are not secure contexts; these ids are trace/idempotency locators, not secrets.
+  return `${prefix}-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
+}
+
+function newIdempotencyKey(): string {
+  return newRandomId("idem");
 }
 
 interface RequestOptions {
   token?: string;
   method?: "GET" | "POST" | "PUT" | "PATCH";
   body?: unknown;
+  idempotencyKey?: string;
 }
 
 async function request<T>(path: string, options: RequestOptions = {}): Promise<ApiResult<T>> {
-  const correlationId = newCorrelationId();
+  const correlationId = newRandomId("web");
   const headers = new Headers({
     Accept: "application/json",
     "X-Correlation-ID": correlationId,
@@ -43,6 +52,10 @@ async function request<T>(path: string, options: RequestOptions = {}): Promise<A
 
   if (options.token) {
     headers.set("Authorization", `Bearer ${options.token}`);
+  }
+
+  if (options.idempotencyKey) {
+    headers.set("Idempotency-Key", options.idempotencyKey);
   }
 
   if (options.body !== undefined) {
@@ -56,6 +69,7 @@ async function request<T>(path: string, options: RequestOptions = {}): Promise<A
   });
 
   const responseCorrelationId = response.headers.get("X-Correlation-ID");
+  const replayed = response.headers.get("Idempotency-Replayed") === "true";
 
   if (!response.ok) {
     let code: string | null = null;
@@ -77,7 +91,7 @@ async function request<T>(path: string, options: RequestOptions = {}): Promise<A
   }
 
   const data = (await response.json()) as T;
-  return { data, correlationId: responseCorrelationId };
+  return { data, correlationId: responseCorrelationId, replayed };
 }
 
 export function getHealth(): Promise<ApiResult<HealthResponse>> {
@@ -103,16 +117,77 @@ export function getTenantFeatures(
   return request<AdminTenantFeatures>(`/v1/admin/tenants/${tenantId}/features`, { token });
 }
 
-export function setTenantFlag(
+export function upsertTenantApp(
+  tenantId: string,
+  appKey: string,
+  externalTenantRef: string,
+  status: string,
+  token: string,
+): Promise<ApiResult<AdminTenantApp>> {
+  return request<AdminTenantApp>(
+    `/v1/admin/tenants/${tenantId}/apps/${encodeURIComponent(appKey)}`,
+    {
+      token,
+      method: "PUT",
+      idempotencyKey: newIdempotencyKey(),
+      body: { externalTenantRef, status },
+    },
+  );
+}
+
+export function setTenantEntitlement(
+  tenantId: string,
+  capabilityKey: string,
+  status: string,
+  token: string,
+  reason: string,
+): Promise<ApiResult<unknown>> {
+  return request<unknown>(
+    `/v1/admin/tenants/${tenantId}/entitlements/${encodeURIComponent(capabilityKey)}`,
+    {
+      token,
+      method: "PUT",
+      idempotencyKey: newIdempotencyKey(),
+      body: { status, reason },
+    },
+  );
+}
+
+export function setTenantFeatureFlag(
   tenantId: string,
   featureKey: string,
   enabled: boolean,
   token: string,
   reason: string,
 ): Promise<ApiResult<unknown>> {
-  return request<unknown>(`/v1/admin/tenants/${tenantId}/flags/${encodeURIComponent(featureKey)}`, {
+  return request<unknown>(
+    `/v1/admin/tenants/${tenantId}/flags/${encodeURIComponent(featureKey)}`,
+    {
+      token,
+      method: "PUT",
+      idempotencyKey: newIdempotencyKey(),
+      body: { enabled, reason },
+    },
+  );
+}
+
+export function setKillSwitch(
+  key: string,
+  enabled: boolean,
+  token: string,
+  reason: string,
+): Promise<ApiResult<unknown>> {
+  return request<unknown>(`/v1/admin/kill-switches/${encodeURIComponent(key)}`, {
     token,
     method: "PUT",
+    idempotencyKey: newIdempotencyKey(),
     body: { enabled, reason },
   });
+}
+
+export function getAuditChanges(
+  filters: AuditFilters,
+  token: string,
+): Promise<ApiResult<AdminAuditChange[]>> {
+  return request<AdminAuditChange[]>(`/v1/admin/changes${buildAuditQuery(filters)}`, { token });
 }

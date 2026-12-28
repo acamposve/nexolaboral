@@ -1,5 +1,6 @@
 using System.Net;
 using System.Net.Http.Json;
+using System.Text.Json;
 
 using NexoLaboral.Platform.Api.Contracts;
 
@@ -57,7 +58,7 @@ public sealed class AdminIntegrationTests
             client,
             HttpMethod.Put,
             $"/v1/admin/plans/{planCode}/entitlements/{featureKey}",
-            new { granted = true },
+            new { granted = true, reason = "integration plan entitlement" },
             $"plan-entitlement-{suffix}");
         planEntitlementResponse.EnsureSuccessStatusCode();
 
@@ -161,6 +162,33 @@ public sealed class AdminIntegrationTests
         Assert.NotNull(change.BeforeState);
         Assert.NotNull(change.AfterState);
 
+        string occurredAfter = Uri.EscapeDataString(change.OccurredAt.AddMinutes(-1).ToString("O"));
+        string occurredBefore = Uri.EscapeDataString(change.OccurredAt.AddMinutes(1).ToString("O"));
+        using HttpResponseMessage windowResponse = await client.GetAsync(
+            $"/v1/admin/changes?tenantId={tenant.Id}&correlationId=flag-disable-{suffix}"
+            + $"&occurredAfter={occurredAfter}&occurredBefore={occurredBefore}");
+        windowResponse.EnsureSuccessStatusCode();
+        List<AdminAuditChangeDto>? windowChanges =
+            await windowResponse.Content.ReadFromJsonAsync<List<AdminAuditChangeDto>>();
+        Assert.NotNull(windowChanges);
+        Assert.Single(windowChanges, item => item.CorrelationId == $"flag-disable-{suffix}");
+
+        string futureAfter = Uri.EscapeDataString(change.OccurredAt.AddDays(1).ToString("O"));
+        string futureBefore = Uri.EscapeDataString(change.OccurredAt.AddDays(1).AddMinutes(1).ToString("O"));
+        using HttpResponseMessage futureResponse = await client.GetAsync(
+            $"/v1/admin/changes?tenantId={tenant.Id}&correlationId=flag-disable-{suffix}"
+            + $"&occurredAfter={futureAfter}&occurredBefore={futureBefore}");
+        futureResponse.EnsureSuccessStatusCode();
+        List<AdminAuditChangeDto>? futureChanges =
+            await futureResponse.Content.ReadFromJsonAsync<List<AdminAuditChangeDto>>();
+        Assert.NotNull(futureChanges);
+        Assert.Empty(futureChanges);
+
+        using HttpResponseMessage invalidWindow = await client.GetAsync(
+            $"/v1/admin/changes?occurredAfter={occurredBefore}&occurredBefore={occurredAfter}");
+        Assert.Equal(HttpStatusCode.BadRequest, invalidWindow.StatusCode);
+        Assert.Equal("invalid_audit_window", await ReadProblemCodeAsync(invalidWindow));
+
         using HttpResponseMessage listResponse = await client.GetAsync("/v1/admin/tenants");
         listResponse.EnsureSuccessStatusCode();
 
@@ -171,17 +199,249 @@ public sealed class AdminIntegrationTests
     }
 
     [SkippableFact]
+    public async Task Idempotency_key_replays_same_request_and_rejects_a_different_one()
+    {
+        Skip.If(!this.fixture.IsConfigured, "Integration database is not configured.");
+        string suffix = Guid.NewGuid().ToString("N")[..10];
+        string name = $"Idempotency tenant {suffix}";
+        string key = $"idem-{suffix}";
+        string firstCorrelation = $"idem-first-{suffix}";
+        string replayCorrelation = $"idem-replay-{suffix}";
+        string conflictCorrelation = $"idem-conflict-{suffix}";
+
+        using HttpClient client = this.fixture.CreateClient(
+            this.fixture.CreateOperatorToken("platform.admin", "platform.audit.read"));
+
+        using HttpResponseMessage first = await SendJsonAsync(
+            client,
+            HttpMethod.Post,
+            "/v1/admin/tenants",
+            new { name, planCode = (string?)null, status = "active" },
+            firstCorrelation,
+            key);
+        Assert.Equal(HttpStatusCode.Created, first.StatusCode);
+        Assert.False(first.Headers.Contains("Idempotency-Replayed"));
+        Assert.Equal(firstCorrelation, first.Headers.GetValues("X-Correlation-ID").Single());
+        AdminTenantDto firstTenant = (await first.Content.ReadFromJsonAsync<AdminTenantDto>())!;
+
+        using HttpResponseMessage replay = await SendJsonAsync(
+            client,
+            HttpMethod.Post,
+            "/v1/admin/tenants",
+            new { name, planCode = (string?)null, status = "active" },
+            replayCorrelation,
+            key);
+        Assert.Equal(HttpStatusCode.Created, replay.StatusCode);
+        Assert.True(replay.Headers.Contains("Idempotency-Replayed"));
+        Assert.Equal("true", replay.Headers.GetValues("Idempotency-Replayed").Single());
+        Assert.Equal(firstCorrelation, replay.Headers.GetValues("X-Correlation-ID").Single());
+        AdminTenantDto replayed = (await replay.Content.ReadFromJsonAsync<AdminTenantDto>())!;
+        Assert.Equal(firstTenant.Id, replayed.Id);
+        Assert.Equal(firstTenant.Name, replayed.Name);
+
+        using HttpResponseMessage conflict = await SendJsonAsync(
+            client,
+            HttpMethod.Post,
+            "/v1/admin/tenants",
+            new { name = $"{name} different", planCode = (string?)null, status = "active" },
+            conflictCorrelation,
+            key);
+        Assert.Equal(HttpStatusCode.Conflict, conflict.StatusCode);
+        Assert.Equal("idempotency_key_conflict", await ReadProblemCodeAsync(conflict));
+        Assert.Equal(conflictCorrelation, conflict.Headers.GetValues("X-Correlation-ID").Single());
+
+        using HttpResponseMessage originalAudit = await client.GetAsync(
+            $"/v1/admin/changes?correlationId={firstCorrelation}");
+        originalAudit.EnsureSuccessStatusCode();
+        List<AdminAuditChangeDto>? originalChanges =
+            await originalAudit.Content.ReadFromJsonAsync<List<AdminAuditChangeDto>>();
+        Assert.NotNull(originalChanges);
+        Assert.Single(originalChanges, change => change.ChangeType == "tenant.created");
+
+        using HttpResponseMessage replayAudit = await client.GetAsync(
+            $"/v1/admin/changes?correlationId={replayCorrelation}");
+        replayAudit.EnsureSuccessStatusCode();
+        List<AdminAuditChangeDto>? replayChanges =
+            await replayAudit.Content.ReadFromJsonAsync<List<AdminAuditChangeDto>>();
+        Assert.NotNull(replayChanges);
+        Assert.Empty(replayChanges);
+
+        using HttpResponseMessage conflictAudit = await client.GetAsync(
+            $"/v1/admin/changes?correlationId={conflictCorrelation}");
+        conflictAudit.EnsureSuccessStatusCode();
+        List<AdminAuditChangeDto>? conflictChanges =
+            await conflictAudit.Content.ReadFromJsonAsync<List<AdminAuditChangeDto>>();
+        Assert.NotNull(conflictChanges);
+        Assert.Empty(conflictChanges);
+
+        using HttpResponseMessage listResponse = await client.GetAsync("/v1/admin/tenants");
+        listResponse.EnsureSuccessStatusCode();
+        List<AdminTenantDto>? tenants =
+            await listResponse.Content.ReadFromJsonAsync<List<AdminTenantDto>>();
+        Assert.NotNull(tenants);
+        Assert.Single(tenants, tenant => tenant.Name == name);
+        Assert.DoesNotContain(tenants, tenant => tenant.Name == $"{name} different");
+    }
+
+    [SkippableFact]
+    public async Task Concurrent_same_idempotency_key_creates_one_tenant_and_replays_once()
+    {
+        Skip.If(!this.fixture.IsConfigured, "Integration database is not configured.");
+        string suffix = Guid.NewGuid().ToString("N")[..10];
+        string name = $"Concurrent tenant {suffix}";
+        string key = $"concurrent-{suffix}";
+        using HttpClient client = this.fixture.CreateClient(
+            this.fixture.CreateOperatorToken("platform.admin"));
+
+        Task<HttpResponseMessage> firstTask = SendJsonAsync(
+            client,
+            HttpMethod.Post,
+            "/v1/admin/tenants",
+            new { name, planCode = (string?)null, status = "active" },
+            $"concurrent-first-{suffix}",
+            key);
+        Task<HttpResponseMessage> secondTask = SendJsonAsync(
+            client,
+            HttpMethod.Post,
+            "/v1/admin/tenants",
+            new { name, planCode = (string?)null, status = "active" },
+            $"concurrent-second-{suffix}",
+            key);
+
+        HttpResponseMessage[] responses = await Task.WhenAll(firstTask, secondTask);
+        using HttpResponseMessage first = responses[0];
+        using HttpResponseMessage second = responses[1];
+
+        Assert.Equal(HttpStatusCode.Created, first.StatusCode);
+        Assert.Equal(HttpStatusCode.Created, second.StatusCode);
+        Assert.Equal(1, responses.Count(response => response.Headers.Contains("Idempotency-Replayed")));
+        HttpResponseMessage original = responses.Single(
+            response => !response.Headers.Contains("Idempotency-Replayed"));
+        HttpResponseMessage replay = responses.Single(
+            response => response.Headers.Contains("Idempotency-Replayed"));
+        Assert.Equal(
+            original.Headers.GetValues("X-Correlation-ID").Single(),
+            replay.Headers.GetValues("X-Correlation-ID").Single());
+
+        using HttpResponseMessage listResponse = await client.GetAsync("/v1/admin/tenants");
+        listResponse.EnsureSuccessStatusCode();
+        List<AdminTenantDto>? tenants =
+            await listResponse.Content.ReadFromJsonAsync<List<AdminTenantDto>>();
+        Assert.NotNull(tenants);
+        Assert.Single(tenants, tenant => tenant.Name == name);
+    }
+
+    [SkippableFact]
+    public async Task Admin_mutations_require_valid_idempotency_and_correlation_headers()
+    {
+        Skip.If(!this.fixture.IsConfigured, "Integration database is not configured.");
+        string suffix = Guid.NewGuid().ToString("N")[..10];
+        using HttpClient client = this.fixture.CreateClient(
+            this.fixture.CreateOperatorToken("platform.admin"));
+
+        using HttpResponseMessage missingKey = await SendJsonAsync(
+            client,
+            HttpMethod.Post,
+            "/v1/admin/tenants",
+            new { name = $"Missing key {suffix}" },
+            $"missing-key-{suffix}",
+            includeIdempotencyKey: false);
+        Assert.Equal(HttpStatusCode.BadRequest, missingKey.StatusCode);
+        Assert.Equal("idempotency_key_required", await ReadProblemCodeAsync(missingKey));
+
+        using HttpResponseMessage invalidKey = await SendJsonAsync(
+            client,
+            HttpMethod.Post,
+            "/v1/admin/tenants",
+            new { name = $"Invalid key {suffix}" },
+            $"invalid-key-{suffix}",
+            "invalid key");
+        Assert.Equal(HttpStatusCode.BadRequest, invalidKey.StatusCode);
+        Assert.Equal("idempotency_key_invalid", await ReadProblemCodeAsync(invalidKey));
+
+        using HttpRequestMessage invalidCorrelation = new(HttpMethod.Post, "/v1/admin/tenants")
+        {
+            Content = JsonContent.Create(new { name = $"Invalid correlation {suffix}" }),
+        };
+        invalidCorrelation.Headers.TryAddWithoutValidation("X-Correlation-ID", "invalid correlation");
+        invalidCorrelation.Headers.Add("Idempotency-Key", $"idem-correlation-{suffix}");
+        using HttpResponseMessage invalidCorrelationResponse = await client.SendAsync(invalidCorrelation);
+        Assert.Equal(HttpStatusCode.BadRequest, invalidCorrelationResponse.StatusCode);
+        Assert.Equal("invalid_correlation_id", await ReadProblemCodeAsync(invalidCorrelationResponse));
+        Assert.NotEqual(
+            "invalid correlation",
+            invalidCorrelationResponse.Headers.GetValues("X-Correlation-ID").Single());
+    }
+
+    [SkippableFact]
+    public async Task Entitlement_flag_and_kill_switch_toggles_require_a_reason()
+    {
+        Skip.If(!this.fixture.IsConfigured, "Integration database is not configured.");
+        string suffix = Guid.NewGuid().ToString("N")[..10];
+        string featureKey = $"avila.test.{suffix}";
+        Guid tenantId = Guid.NewGuid();
+        using HttpClient client = this.fixture.CreateClient(
+            this.fixture.CreateOperatorToken("platform.admin"));
+
+        using HttpResponseMessage entitlement = await SendJsonAsync(
+            client,
+            HttpMethod.Put,
+            $"/v1/admin/tenants/{tenantId}/entitlements/{featureKey}",
+            new { status = "active", reason = (string?)null },
+            $"missing-reason-entitlement-{suffix}");
+        Assert.Equal(HttpStatusCode.BadRequest, entitlement.StatusCode);
+        Assert.Equal("reason_required", await ReadProblemCodeAsync(entitlement));
+
+        using HttpResponseMessage flag = await SendJsonAsync(
+            client,
+            HttpMethod.Put,
+            $"/v1/admin/tenants/{tenantId}/flags/{featureKey}",
+            new { enabled = true, reason = "   " },
+            $"missing-reason-flag-{suffix}");
+        Assert.Equal(HttpStatusCode.BadRequest, flag.StatusCode);
+        Assert.Equal("reason_required", await ReadProblemCodeAsync(flag));
+
+        using HttpResponseMessage killSwitch = await SendJsonAsync(
+            client,
+            HttpMethod.Put,
+            $"/v1/admin/kill-switches/{featureKey}",
+            new { enabled = true, reason = (string?)null },
+            $"missing-reason-kill-switch-{suffix}");
+        Assert.Equal(HttpStatusCode.BadRequest, killSwitch.StatusCode);
+        Assert.Equal("reason_required", await ReadProblemCodeAsync(killSwitch));
+
+        using HttpResponseMessage planEntitlement = await SendJsonAsync(
+            client,
+            HttpMethod.Put,
+            $"/v1/admin/plans/plan-{suffix}/entitlements/{featureKey}",
+            new { granted = true, reason = (string?)null },
+            $"missing-reason-plan-entitlement-{suffix}");
+        Assert.Equal(HttpStatusCode.BadRequest, planEntitlement.StatusCode);
+        Assert.Equal("reason_required", await ReadProblemCodeAsync(planEntitlement));
+    }
+
+    [SkippableFact]
     public async Task Admin_and_audit_scopes_are_separated()
     {
         Skip.If(!this.fixture.IsConfigured, "Integration database is not configured.");
+        string suffix = Guid.NewGuid().ToString("N")[..10];
         using HttpClient adminOnly = this.fixture.CreateClient(
             this.fixture.CreateOperatorToken("platform.admin"));
         using HttpClient auditOnly = this.fixture.CreateClient(
             this.fixture.CreateOperatorToken("platform.audit.read"));
         using HttpClient serviceToken = this.fixture.CreateClient(this.fixture.CreateServiceToken());
+        using HttpClient anonymous = this.fixture.CreateAnonymousClient();
 
         using HttpResponseMessage adminRead = await adminOnly.GetAsync("/v1/admin/tenants");
         adminRead.EnsureSuccessStatusCode();
+
+        using HttpResponseMessage adminWrite = await SendJsonAsync(
+            adminOnly,
+            HttpMethod.Post,
+            "/v1/admin/tenants",
+            new { name = $"Scoped write {suffix}" },
+            $"admin-write-{suffix}");
+        Assert.Equal(HttpStatusCode.Created, adminWrite.StatusCode);
 
         using HttpResponseMessage adminOnAudit = await adminOnly.GetAsync("/v1/admin/changes");
         Assert.Equal(HttpStatusCode.Forbidden, adminOnAudit.StatusCode);
@@ -192,8 +452,35 @@ public sealed class AdminIntegrationTests
         using HttpResponseMessage auditRead = await auditOnly.GetAsync("/v1/admin/changes");
         auditRead.EnsureSuccessStatusCode();
 
+        using HttpResponseMessage auditWrite = await SendJsonAsync(
+            auditOnly,
+            HttpMethod.Post,
+            "/v1/admin/tenants",
+            new { name = $"Audit write must fail {suffix}" },
+            $"audit-write-{suffix}");
+        Assert.Equal(HttpStatusCode.Forbidden, auditWrite.StatusCode);
+
         using HttpResponseMessage serviceOnAdmin = await serviceToken.GetAsync("/v1/admin/tenants");
         Assert.Equal(HttpStatusCode.Forbidden, serviceOnAdmin.StatusCode);
+
+        using HttpResponseMessage serviceWrite = await SendJsonAsync(
+            serviceToken,
+            HttpMethod.Post,
+            "/v1/admin/tenants",
+            new { name = $"Service write must fail {suffix}" },
+            $"service-write-{suffix}");
+        Assert.Equal(HttpStatusCode.Forbidden, serviceWrite.StatusCode);
+
+        using HttpResponseMessage anonymousWrite = await SendJsonAsync(
+            anonymous,
+            HttpMethod.Post,
+            "/v1/admin/tenants",
+            new { name = $"Anonymous write must fail {suffix}" },
+            $"anonymous-write-{suffix}");
+        Assert.Equal(HttpStatusCode.Unauthorized, anonymousWrite.StatusCode);
+
+        using HttpResponseMessage anonymousAudit = await anonymous.GetAsync("/v1/admin/changes");
+        Assert.Equal(HttpStatusCode.Unauthorized, anonymousAudit.StatusCode);
 
         using HttpResponseMessage operatorOnEvaluate = await adminOnly.PostAsJsonAsync(
             "/v1/entitlements/evaluate",
@@ -202,7 +489,7 @@ public sealed class AdminIntegrationTests
     }
 
     [SkippableFact]
-    public async Task Database_roles_keep_read_and_audit_writes_separate()
+    public async Task Database_roles_keep_read_audit_and_idempotency_separate()
     {
         Skip.If(!this.fixture.IsConfigured, "Integration database is not configured.");
 
@@ -213,6 +500,13 @@ public sealed class AdminIntegrationTests
             readConnection);
         await Assert.ThrowsAsync<Npgsql.PostgresException>(() => readAttempt.ExecuteNonQueryAsync());
 
+        await using Npgsql.NpgsqlConnection readerIdempotencyConnection = new(this.fixture.ReadConnection);
+        await readerIdempotencyConnection.OpenAsync();
+        await using Npgsql.NpgsqlCommand readerIdempotency = new(
+            "SELECT count(*) FROM platform.idempotency_keys",
+            readerIdempotencyConnection);
+        await Assert.ThrowsAsync<Npgsql.PostgresException>(() => readerIdempotency.ExecuteScalarAsync());
+
         await using Npgsql.NpgsqlConnection adminConnection = new(this.fixture.AdminConnection);
         await adminConnection.OpenAsync();
         await using Npgsql.NpgsqlCommand auditUpdate = new(
@@ -220,6 +514,13 @@ public sealed class AdminIntegrationTests
             adminConnection);
         auditUpdate.Parameters.AddWithValue("id", Guid.Empty);
         await Assert.ThrowsAsync<Npgsql.PostgresException>(() => auditUpdate.ExecuteNonQueryAsync());
+
+        await using Npgsql.NpgsqlConnection auditorConnection = new(this.fixture.AuditConnection);
+        await auditorConnection.OpenAsync();
+        await using Npgsql.NpgsqlCommand auditorIdempotency = new(
+            "SELECT count(*) FROM platform.idempotency_keys",
+            auditorConnection);
+        await Assert.ThrowsAsync<Npgsql.PostgresException>(() => auditorIdempotency.ExecuteScalarAsync());
     }
 
     private static async Task<AdminTenantFeaturesResponse> GetFeaturesAsync(HttpClient client, Guid tenantId)
@@ -230,18 +531,35 @@ public sealed class AdminIntegrationTests
         return response;
     }
 
+    private static async Task<string?> ReadProblemCodeAsync(HttpResponseMessage response)
+    {
+        using JsonDocument document = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
+        return document.RootElement.TryGetProperty("code", out JsonElement code)
+            ? code.GetString()
+            : null;
+    }
+
     private static async Task<HttpResponseMessage> SendJsonAsync(
         HttpClient client,
         HttpMethod method,
         string path,
         object body,
-        string correlationId)
+        string correlationId,
+        string? idempotencyKey = null,
+        bool includeIdempotencyKey = true)
     {
         HttpRequestMessage request = new(method, path)
         {
             Content = JsonContent.Create(body),
         };
         request.Headers.Add("X-Correlation-ID", correlationId);
+        if (includeIdempotencyKey)
+        {
+            request.Headers.Add(
+                "Idempotency-Key",
+                idempotencyKey ?? Guid.NewGuid().ToString("N"));
+        }
+
         return await client.SendAsync(request);
     }
 }

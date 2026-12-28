@@ -1,6 +1,6 @@
 # ADR-003 — Contrato de entitlements, feature flags y kill switches
 
-- **Estado:** Aceptado (mergeado en el PR #2); implementación administrativa F0.1 en el PR #3.
+- **Estado:** Aceptado (mergeado en el PR #2); implementación administrativa F0.1 en el PR #3; endurecimiento F0.2 en el PR #4.
 - **Fecha:** 2026-12-27
 - **Decisores:** Alex Campos Velazquez (`@acamposve`)
 - **Contexto relacionado:** CONSTITUTION.md §6; ADR-001; ADR-002; OpenAPI v1.
@@ -141,16 +141,36 @@ apps, la caché y los clientes de servicio quedan para la integración de cada f
 | Kill switch activo | Decisión `allowed=false`, `kill_switch_active` |
 | Tenant no activo | Decisión `allowed=false`, `tenant_not_active` |
 
-### 7. Límites de F0 / F0.1
+### 7. Límites de F0 / F0.1 / F0.2
 
-- El API administrativo de F0.1 no tiene todavía idempotencia de escrituras, rate limiting ni
-  revocación de operator tokens.
+- El API administrativo de F0.2 ya tiene idempotencia transaccional y motivos obligatorios en los
+  toggles, pero sigue sin rate limiting ni revocación de operator tokens.
 - No hay caché ni invalidación; cada evaluación consulta PostgreSQL.
 - No hay gateway ni middleware de enforcement en las apps.
 - No hay permiso de evaluación granular por usuario; la autenticación de servicio y de operador es
   un puente temporal.
 - La auditoría de F0.1 cubre cambios administrativos, no evaluaciones ni lecturas. No hay todavía
   un actor OIDC (`actor_user_id` queda nulo).
+
+## Addendum F0.2 — Idempotencia, correlación estricta y auditoría filtrable (PR #4)
+
+- Todas las mutaciones `/v1/admin` exigen `Idempotency-Key`. La clave se scopea a
+  `(operation, actor_subject, key)` y se guarda en `platform.idempotency_keys` en la misma
+  transacción que la configuración y la auditoría. Mismo hash de request reproduce la respuesta
+  original (`Idempotency-Replayed: true`, correlation original); hash distinto devuelve
+  `409 idempotency_key_conflict`.
+- `X-Correlation-ID` ausente se genera; un valor presente inválido (o múltiple) se rechaza con
+  `400 invalid_correlation_id` en vez de reemplazarse silenciosamente.
+- Los toggles de entitlement de plan, entitlement de tenant, feature flag y kill switch exigen un
+  `reason` no vacío de hasta 500 caracteres; se persiste en la auditoría.
+- `GET /v1/admin/changes` admite `occurredAfter`/`occurredBefore` (límite inferior inclusivo,
+  superior exclusivo) además de tenant, app, correlación y `limit`. La ventana inválida se rechaza
+  con 400.
+- La tabla de idempotencia es operativa, no append-only; sólo `platform_admin` tiene DML. La
+  auditoría sigue siendo append-only y con roles separados. Detalle en
+  [docs/DB_ROLES.md](../DB_ROLES.md).
+- Evidencia y pendientes en
+  [docs/F0_2_RISKS_AND_LIMITATIONS.md](../F0_2_RISKS_AND_LIMITATIONS.md).
 
 ## Consecuencias
 

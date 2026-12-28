@@ -1,3 +1,4 @@
+using System.Text.Json;
 using System.Text.RegularExpressions;
 
 using Npgsql;
@@ -23,6 +24,9 @@ public sealed class PlatformAdminStore
     private static readonly HashSet<string> TenantStatuses = ["pending", "active", "suspended", "closing", "closed"];
     private static readonly HashSet<string> TenantAppStatuses = ["active", "suspended", "retired"];
     private static readonly HashSet<string> TenantEntitlementStatuses = ["active", "suspended", "revoked"];
+
+    private static readonly JsonSerializerOptions IdempotencyJsonOptions = new(JsonSerializerDefaults.Web);
+    private static readonly TimeSpan IdempotencyTtl = TimeSpan.FromHours(24);
 
     private readonly PlatformDatabases databases;
     private readonly PlatformAuditWriter auditWriter;
@@ -316,17 +320,19 @@ public sealed class PlatformAdminStore
             features);
     }
 
-    public async Task<AdminTenantDto> CreateTenantAsync(
+    public async Task<AdminWriteResult<AdminTenantDto>> CreateTenantAsync(
         CreateTenantRequest request,
-        string actorSubject,
-        string correlationId,
+        IdempotencyContext idempotency,
         CancellationToken cancellationToken)
     {
         string name = RequireText(request.Name, "name", 200, "tenant_name_invalid");
         string status = OptionalStatus(request.Status, "status", TenantStatuses, "pending", "tenant_status_invalid");
         string? planCode = OptionalPlanCode(request.PlanCode);
 
-        return await this.InTransactionAsync(async (connection, transaction) =>
+        string actorSubject = idempotency.ActorSubject;
+        string correlationId = idempotency.CorrelationId;
+
+        return await this.ExecuteIdempotentAsync(idempotency, StatusCodes.Status201Created, async (connection, transaction) =>
         {
             if (planCode is not null)
             {
@@ -376,11 +382,10 @@ public sealed class PlatformAdminStore
         }, cancellationToken);
     }
 
-    public async Task<AdminTenantDto> UpdateTenantAsync(
+    public async Task<AdminWriteResult<AdminTenantDto>> UpdateTenantAsync(
         Guid tenantId,
         UpdateTenantRequest request,
-        string actorSubject,
-        string correlationId,
+        IdempotencyContext idempotency,
         CancellationToken cancellationToken)
     {
         string name = RequireText(request.Name, "name", 200, "tenant_name_invalid");
@@ -392,7 +397,10 @@ public sealed class PlatformAdminStore
         string status = OptionalStatus(request.Status, "status", TenantStatuses, "pending", "tenant_status_invalid");
         string? planCode = OptionalPlanCode(request.PlanCode);
 
-        return await this.InTransactionAsync(async (connection, transaction) =>
+        string actorSubject = idempotency.ActorSubject;
+        string correlationId = idempotency.CorrelationId;
+
+        return await this.ExecuteIdempotentAsync(idempotency, StatusCodes.Status200OK, async (connection, transaction) =>
         {
             AdminTenantDto before = await ReadTenantAsync(connection, transaction, tenantId, cancellationToken);
 
@@ -443,18 +451,20 @@ public sealed class PlatformAdminStore
         }, cancellationToken);
     }
 
-    public async Task<AdminTenantAppDto> UpsertTenantAppAsync(
+    public async Task<AdminWriteResult<AdminTenantAppDto>> UpsertTenantAppAsync(
         Guid tenantId,
         string appKey,
         UpsertTenantAppRequest request,
-        string actorSubject,
-        string correlationId,
+        IdempotencyContext idempotency,
         CancellationToken cancellationToken)
     {
         string externalRef = RequireText(request.ExternalTenantRef, "externalTenantRef", 500, "tenant_app_ref_invalid");
         string status = OptionalStatus(request.Status, "status", TenantAppStatuses, "active", "tenant_app_status_invalid");
 
-        return await this.InTransactionAsync(async (connection, transaction) =>
+        string actorSubject = idempotency.ActorSubject;
+        string correlationId = idempotency.CorrelationId;
+
+        return await this.ExecuteIdempotentAsync(idempotency, StatusCodes.Status200OK, async (connection, transaction) =>
         {
             await EnsureTenantExistsAsync(connection, transaction, tenantId, cancellationToken);
             AppRow app = await GetAppAsync(connection, transaction, appKey, cancellationToken);
@@ -515,17 +525,19 @@ public sealed class PlatformAdminStore
         }, cancellationToken);
     }
 
-    public async Task<AdminPlanDto> UpsertPlanAsync(
+    public async Task<AdminWriteResult<AdminPlanDto>> UpsertPlanAsync(
         UpsertPlanRequest request,
-        string actorSubject,
-        string correlationId,
+        IdempotencyContext idempotency,
         CancellationToken cancellationToken)
     {
         string code = RequireKey(request.Code, "code", PlanCodePattern, 64, "plan_code_invalid");
         string name = RequireText(request.Name, "name", 200, "plan_name_invalid");
         string status = OptionalStatus(request.Status, "status", PlanStatuses, "active", "plan_status_invalid");
 
-        return await this.InTransactionAsync(async (connection, transaction) =>
+        string actorSubject = idempotency.ActorSubject;
+        string correlationId = idempotency.CorrelationId;
+
+        return await this.ExecuteIdempotentAsync(idempotency, StatusCodes.Status200OK, async (connection, transaction) =>
         {
             AdminPlanDto? before = await ReadPlanOrNullAsync(connection, transaction, code, cancellationToken);
 
@@ -568,10 +580,9 @@ public sealed class PlatformAdminStore
         }, cancellationToken);
     }
 
-    public async Task<AdminFeatureDefinitionDto> UpsertFeatureAsync(
+    public async Task<AdminWriteResult<AdminFeatureDefinitionDto>> UpsertFeatureAsync(
         UpsertFeatureRequest request,
-        string actorSubject,
-        string correlationId,
+        IdempotencyContext idempotency,
         CancellationToken cancellationToken)
     {
         string key = RequireKey(request.Key, "key", FeatureKeyPattern, 200, "feature_key_invalid");
@@ -581,7 +592,10 @@ public sealed class PlatformAdminStore
             ? null
             : RequireText(request.Description, "description", 2000, "feature_description_invalid");
 
-        return await this.InTransactionAsync(async (connection, transaction) =>
+        string actorSubject = idempotency.ActorSubject;
+        string correlationId = idempotency.CorrelationId;
+
+        return await this.ExecuteIdempotentAsync(idempotency, StatusCodes.Status200OK, async (connection, transaction) =>
         {
             AppRow app = await GetAppAsync(connection, transaction, appKey, cancellationToken);
             AdminFeatureDefinitionDto? before = await ReadFeatureOrNullAsync(
@@ -647,12 +661,11 @@ public sealed class PlatformAdminStore
         }, cancellationToken);
     }
 
-    public async Task<AdminPlanEntitlementDto> SetPlanEntitlementAsync(
+    public async Task<AdminWriteResult<AdminPlanEntitlementDto>> SetPlanEntitlementAsync(
         string planCode,
         string capabilityKey,
         SetPlanEntitlementRequest request,
-        string actorSubject,
-        string correlationId,
+        IdempotencyContext idempotency,
         CancellationToken cancellationToken)
     {
         RequireKey(planCode, "planCode", PlanCodePattern, 64, "plan_code_invalid");
@@ -662,9 +675,13 @@ public sealed class PlatformAdminStore
             throw AdminOperationException.BadRequest("granted_required", "granted is required.");
         }
 
+        string reason = RequireReason(request.Reason);
         bool granted = request.Granted.Value;
 
-        return await this.InTransactionAsync(async (connection, transaction) =>
+        string actorSubject = idempotency.ActorSubject;
+        string correlationId = idempotency.CorrelationId;
+
+        return await this.ExecuteIdempotentAsync(idempotency, StatusCodes.Status200OK, async (connection, transaction) =>
         {
             await EnsurePlanExistsAsync(connection, transaction, planCode, cancellationToken);
             FeatureRow feature = await GetFeatureAsync(connection, transaction, capabilityKey, cancellationToken);
@@ -724,7 +741,7 @@ public sealed class PlatformAdminStore
                     ActorSubject: actorSubject,
                     BeforeState: beforeDto,
                     AfterState: afterDto,
-                    Reason: null,
+                    Reason: reason,
                     CorrelationId: correlationId),
                 cancellationToken);
 
@@ -732,12 +749,11 @@ public sealed class PlatformAdminStore
         }, cancellationToken);
     }
 
-    public async Task<AdminTenantEntitlementDto> UpsertTenantEntitlementAsync(
+    public async Task<AdminWriteResult<AdminTenantEntitlementDto>> UpsertTenantEntitlementAsync(
         Guid tenantId,
         string capabilityKey,
         UpsertTenantEntitlementRequest request,
-        string actorSubject,
-        string correlationId,
+        IdempotencyContext idempotency,
         CancellationToken cancellationToken)
     {
         RequireKey(capabilityKey, "capabilityKey", FeatureKeyPattern, 200, "feature_key_invalid");
@@ -745,8 +761,12 @@ public sealed class PlatformAdminStore
         DateTimeOffset now = this.timeProvider.GetUtcNow();
         DateTimeOffset effectiveFrom = request.EffectiveFrom ?? now;
         ValidateWindow(effectiveFrom, request.ExpiresAt, "tenant_entitlement_window_invalid");
+        string reason = RequireReason(request.Reason);
 
-        return await this.InTransactionAsync(async (connection, transaction) =>
+        string actorSubject = idempotency.ActorSubject;
+        string correlationId = idempotency.CorrelationId;
+
+        return await this.ExecuteIdempotentAsync(idempotency, StatusCodes.Status200OK, async (connection, transaction) =>
         {
             await EnsureTenantExistsAsync(connection, transaction, tenantId, cancellationToken);
             FeatureRow feature = await GetFeatureAsync(connection, transaction, capabilityKey, cancellationToken);
@@ -791,7 +811,7 @@ public sealed class PlatformAdminStore
                 });
                 command.Parameters.Add(new NpgsqlParameter("reason", NpgsqlDbType.Text)
                 {
-                    Value = (object?)NormalizeOptional(request.Reason) ?? DBNull.Value,
+                    Value = reason,
                 });
                 await command.ExecuteNonQueryAsync(cancellationToken);
             }
@@ -814,7 +834,7 @@ public sealed class PlatformAdminStore
                     ActorSubject: actorSubject,
                     BeforeState: before,
                     AfterState: after,
-                    Reason: NormalizeOptional(request.Reason),
+                    Reason: reason,
                     CorrelationId: correlationId),
                 cancellationToken);
 
@@ -822,12 +842,11 @@ public sealed class PlatformAdminStore
         }, cancellationToken);
     }
 
-    public async Task<AdminTenantFeatureFlagDto> UpsertTenantFeatureFlagAsync(
+    public async Task<AdminWriteResult<AdminTenantFeatureFlagDto>> UpsertTenantFeatureFlagAsync(
         Guid tenantId,
         string featureKey,
         UpsertTenantFeatureFlagRequest request,
-        string actorSubject,
-        string correlationId,
+        IdempotencyContext idempotency,
         CancellationToken cancellationToken)
     {
         RequireKey(featureKey, "featureKey", FeatureKeyPattern, 200, "feature_key_invalid");
@@ -839,8 +858,12 @@ public sealed class PlatformAdminStore
         DateTimeOffset now = this.timeProvider.GetUtcNow();
         DateTimeOffset effectiveFrom = request.EffectiveFrom ?? now;
         ValidateWindow(effectiveFrom, request.ExpiresAt, "tenant_flag_window_invalid");
+        string reason = RequireReason(request.Reason);
 
-        return await this.InTransactionAsync(async (connection, transaction) =>
+        string actorSubject = idempotency.ActorSubject;
+        string correlationId = idempotency.CorrelationId;
+
+        return await this.ExecuteIdempotentAsync(idempotency, StatusCodes.Status200OK, async (connection, transaction) =>
         {
             await EnsureTenantExistsAsync(connection, transaction, tenantId, cancellationToken);
             FeatureRow feature = await GetFeatureAsync(connection, transaction, featureKey, cancellationToken);
@@ -880,7 +903,7 @@ public sealed class PlatformAdminStore
                 });
                 command.Parameters.Add(new NpgsqlParameter("reason", NpgsqlDbType.Text)
                 {
-                    Value = (object?)NormalizeOptional(request.Reason) ?? DBNull.Value,
+                    Value = reason,
                 });
                 await command.ExecuteNonQueryAsync(cancellationToken);
             }
@@ -903,7 +926,7 @@ public sealed class PlatformAdminStore
                     ActorSubject: actorSubject,
                     BeforeState: before,
                     AfterState: after,
-                    Reason: NormalizeOptional(request.Reason),
+                    Reason: reason,
                     CorrelationId: correlationId),
                 cancellationToken);
 
@@ -911,11 +934,10 @@ public sealed class PlatformAdminStore
         }, cancellationToken);
     }
 
-    public async Task<AdminKillSwitchDto> UpsertKillSwitchAsync(
+    public async Task<AdminWriteResult<AdminKillSwitchDto>> UpsertKillSwitchAsync(
         string key,
         UpsertKillSwitchRequest request,
-        string actorSubject,
-        string correlationId,
+        IdempotencyContext idempotency,
         CancellationToken cancellationToken)
     {
         string normalizedKey = RequireKey(key, "key", KillSwitchKeyPattern, 200, "kill_switch_key_invalid");
@@ -924,9 +946,12 @@ public sealed class PlatformAdminStore
             throw AdminOperationException.BadRequest("enabled_required", "enabled is required.");
         }
 
-        string? reason = NormalizeOptional(request.Reason);
+        string reason = RequireReason(request.Reason);
 
-        return await this.InTransactionAsync(async (connection, transaction) =>
+        string actorSubject = idempotency.ActorSubject;
+        string correlationId = idempotency.CorrelationId;
+
+        return await this.ExecuteIdempotentAsync(idempotency, StatusCodes.Status200OK, async (connection, transaction) =>
         {
             AdminKillSwitchDto? before = await ReadKillSwitchOrNullAsync(
                 connection,
@@ -951,7 +976,7 @@ public sealed class PlatformAdminStore
                 command.Parameters.Add(new NpgsqlParameter("enabled", NpgsqlDbType.Boolean) { Value = request.Enabled.Value });
                 command.Parameters.Add(new NpgsqlParameter("reason", NpgsqlDbType.Text)
                 {
-                    Value = (object?)reason ?? DBNull.Value,
+                    Value = reason,
                 });
                 await command.ExecuteNonQueryAsync(cancellationToken);
             }
@@ -981,7 +1006,9 @@ public sealed class PlatformAdminStore
         }, cancellationToken);
     }
 
-    private async Task<T> InTransactionAsync<T>(
+    private async Task<AdminWriteResult<T>> ExecuteIdempotentAsync<T>(
+        IdempotencyContext idempotency,
+        int successStatusCode,
         Func<NpgsqlConnection, NpgsqlTransaction, Task<T>> action,
         CancellationToken cancellationToken)
     {
@@ -992,15 +1019,213 @@ public sealed class PlatformAdminStore
 
         try
         {
-            T result = await action(connection, transaction);
+            await AcquireIdempotencyLockAsync(connection, transaction, idempotency, cancellationToken);
+            IdempotencyRecord? existing = await ReadIdempotencyAsync(
+                connection,
+                transaction,
+                idempotency,
+                cancellationToken);
+
+            DateTimeOffset now = this.timeProvider.GetUtcNow();
+            if (existing is not null)
+            {
+                if (existing.ExpiresAt <= now)
+                {
+                    await DeleteIdempotencyAsync(connection, transaction, idempotency, cancellationToken);
+                }
+                else if (!string.Equals(
+                    existing.RequestHash,
+                    idempotency.RequestHash,
+                    StringComparison.Ordinal))
+                {
+                    throw AdminOperationException.Conflict(
+                        "idempotency_key_conflict",
+                        "The Idempotency-Key was already used with a different request.");
+                }
+                else
+                {
+                    T replayed = JsonSerializer.Deserialize<T>(
+                        existing.ResponseBody,
+                        IdempotencyJsonOptions)
+                        ?? throw new InvalidOperationException(
+                            "The stored idempotency response could not be deserialized.");
+
+                    // No writes were performed on this path; disposing the transaction rolls it
+                    // back and releases the transaction-scoped advisory lock.
+                    return new AdminWriteResult<T>(
+                        replayed,
+                        existing.ResponseStatus,
+                        Replayed: true,
+                        existing.CorrelationId);
+                }
+            }
+
+            T value = await action(connection, transaction);
+            string responseJson = JsonSerializer.Serialize(value, IdempotencyJsonOptions);
+            await InsertIdempotencyAsync(
+                connection,
+                transaction,
+                idempotency,
+                successStatusCode,
+                responseJson,
+                now.Add(IdempotencyTtl),
+                cancellationToken);
             await transaction.CommitAsync(cancellationToken);
-            return result;
+
+            return new AdminWriteResult<T>(
+                value,
+                successStatusCode,
+                Replayed: false,
+                idempotency.CorrelationId);
         }
         catch (PostgresException exception) when (
             exception.SqlState is "23505" or "23503" or "23514")
         {
             throw MapPostgresException(exception);
         }
+    }
+
+    private static async Task AcquireIdempotencyLockAsync(
+        NpgsqlConnection connection,
+        NpgsqlTransaction transaction,
+        IdempotencyContext idempotency,
+        CancellationToken cancellationToken)
+    {
+        await using NpgsqlCommand command = new(
+            "SELECT pg_advisory_xact_lock(hashtextextended(@lock_key, 0))",
+            connection,
+            transaction)
+        {
+            CommandTimeout = 5,
+        };
+        command.Parameters.Add(new NpgsqlParameter("lock_key", NpgsqlDbType.Text)
+        {
+            Value = $"{idempotency.Operation}\n{idempotency.ActorSubject}\n{idempotency.Key}",
+        });
+        await command.ExecuteScalarAsync(cancellationToken);
+    }
+
+    private static async Task<IdempotencyRecord?> ReadIdempotencyAsync(
+        NpgsqlConnection connection,
+        NpgsqlTransaction transaction,
+        IdempotencyContext idempotency,
+        CancellationToken cancellationToken)
+    {
+        await using NpgsqlCommand command = new(
+            """
+            SELECT request_hash, response_status, response_body::text, correlation_id, expires_at
+            FROM platform.idempotency_keys
+            WHERE operation = @operation
+              AND actor_subject = @actor_subject
+              AND idempotency_key = @idempotency_key
+            """,
+            connection,
+            transaction)
+        {
+            CommandTimeout = 5,
+        };
+        AddIdempotencyScopeParameters(command, idempotency);
+
+        await using NpgsqlDataReader reader = await command.ExecuteReaderAsync(cancellationToken);
+        if (!await reader.ReadAsync(cancellationToken))
+        {
+            return null;
+        }
+
+        return new IdempotencyRecord(
+            reader.GetString(0),
+            reader.GetInt32(1),
+            reader.GetString(2),
+            reader.GetString(3),
+            reader.GetFieldValue<DateTimeOffset>(4));
+    }
+
+    private static async Task DeleteIdempotencyAsync(
+        NpgsqlConnection connection,
+        NpgsqlTransaction transaction,
+        IdempotencyContext idempotency,
+        CancellationToken cancellationToken)
+    {
+        await using NpgsqlCommand command = new(
+            """
+            DELETE FROM platform.idempotency_keys
+            WHERE operation = @operation
+              AND actor_subject = @actor_subject
+              AND idempotency_key = @idempotency_key
+            """,
+            connection,
+            transaction)
+        {
+            CommandTimeout = 5,
+        };
+        AddIdempotencyScopeParameters(command, idempotency);
+        await command.ExecuteNonQueryAsync(cancellationToken);
+    }
+
+    private static async Task InsertIdempotencyAsync(
+        NpgsqlConnection connection,
+        NpgsqlTransaction transaction,
+        IdempotencyContext idempotency,
+        int responseStatus,
+        string responseBody,
+        DateTimeOffset expiresAt,
+        CancellationToken cancellationToken)
+    {
+        await using NpgsqlCommand command = new(
+            """
+            INSERT INTO platform.idempotency_keys
+                (id, operation, actor_subject, idempotency_key, request_hash,
+                 correlation_id, response_status, response_body, expires_at)
+            VALUES
+                (@id, @operation, @actor_subject, @idempotency_key, @request_hash,
+                 @correlation_id, @response_status, @response_body, @expires_at)
+            """,
+            connection,
+            transaction)
+        {
+            CommandTimeout = 5,
+        };
+        command.Parameters.Add(new NpgsqlParameter("id", NpgsqlDbType.Uuid) { Value = Guid.NewGuid() });
+        AddIdempotencyScopeParameters(command, idempotency);
+        command.Parameters.Add(new NpgsqlParameter("request_hash", NpgsqlDbType.Text)
+        {
+            Value = idempotency.RequestHash,
+        });
+        command.Parameters.Add(new NpgsqlParameter("correlation_id", NpgsqlDbType.Text)
+        {
+            Value = idempotency.CorrelationId,
+        });
+        command.Parameters.Add(new NpgsqlParameter("response_status", NpgsqlDbType.Integer)
+        {
+            Value = responseStatus,
+        });
+        command.Parameters.Add(new NpgsqlParameter("response_body", NpgsqlDbType.Jsonb)
+        {
+            Value = responseBody,
+        });
+        command.Parameters.Add(new NpgsqlParameter("expires_at", NpgsqlDbType.TimestampTz)
+        {
+            Value = expiresAt,
+        });
+        await command.ExecuteNonQueryAsync(cancellationToken);
+    }
+
+    private static void AddIdempotencyScopeParameters(
+        NpgsqlCommand command,
+        IdempotencyContext idempotency)
+    {
+        command.Parameters.Add(new NpgsqlParameter("operation", NpgsqlDbType.Text)
+        {
+            Value = idempotency.Operation,
+        });
+        command.Parameters.Add(new NpgsqlParameter("actor_subject", NpgsqlDbType.Text)
+        {
+            Value = idempotency.ActorSubject,
+        });
+        command.Parameters.Add(new NpgsqlParameter("idempotency_key", NpgsqlDbType.Text)
+        {
+            Value = idempotency.Key,
+        });
     }
 
     private static AdminOperationException MapPostgresException(PostgresException exception) =>
@@ -1471,6 +1696,24 @@ public sealed class PlatformAdminStore
     private static string? NormalizeOptional(string? value) =>
         string.IsNullOrWhiteSpace(value) ? null : value.Trim();
 
+    private static string RequireReason(string? value)
+    {
+        if (string.IsNullOrWhiteSpace(value))
+        {
+            throw AdminOperationException.BadRequest("reason_required", "reason is required.");
+        }
+
+        string reason = value.Trim();
+        if (reason.Length > 500)
+        {
+            throw AdminOperationException.BadRequest(
+                "reason_invalid",
+                "reason must be at most 500 characters.");
+        }
+
+        return reason;
+    }
+
     private static void ValidateWindow(
         DateTimeOffset effectiveFrom,
         DateTimeOffset? expiresAt,
@@ -1497,6 +1740,13 @@ public sealed class PlatformAdminStore
             DecisionReasons.EvaluationFactMissing => "evaluation",
             _ => "unknown",
         };
+
+    private sealed record IdempotencyRecord(
+        string RequestHash,
+        int ResponseStatus,
+        string ResponseBody,
+        string CorrelationId,
+        DateTimeOffset ExpiresAt);
 
     private sealed record AppRow(Guid Id, string Key, string Name);
 

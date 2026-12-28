@@ -15,6 +15,11 @@ info:
     - El service token es un puente temporal de F0 (ADR-001), no identidad de usuario final.
     - El operator token `op1.*` es un puente administrativo temporal de F0.1; los scopes se
       verifican en el backend y será reemplazado por OIDC (ADR-001).
+    - F0.2 exige `Idempotency-Key` en todas las mutaciones `/v1/admin`. Misma clave y mismo
+      request reproducen la respuesta original; misma clave y request distinto responden `409`.
+      `X-Correlation-ID` ausente se genera; un valor presente e inválido se rechaza con `400`.
+    - La consulta de auditoría admite `occurredAfter`/`occurredBefore` además de tenant, app y
+      correlación.
 servers:
   - url: http://localhost:5080
     description: Desarrollo local
@@ -312,6 +317,7 @@ paths:
         - operatorToken: []
       parameters:
         - $ref: "#/components/parameters/CorrelationId"
+        - $ref: "#/components/parameters/IdempotencyKey"
       requestBody:
         required: true
         content:
@@ -364,6 +370,7 @@ paths:
             type: string
             format: uuid
         - $ref: "#/components/parameters/CorrelationId"
+        - $ref: "#/components/parameters/IdempotencyKey"
       requestBody:
         required: true
         content:
@@ -415,6 +422,7 @@ paths:
           schema:
             type: string
         - $ref: "#/components/parameters/CorrelationId"
+        - $ref: "#/components/parameters/IdempotencyKey"
       requestBody:
         required: true
         content:
@@ -461,6 +469,7 @@ paths:
         - operatorToken: []
       parameters:
         - $ref: "#/components/parameters/CorrelationId"
+        - $ref: "#/components/parameters/IdempotencyKey"
       requestBody:
         required: true
         content:
@@ -495,6 +504,7 @@ paths:
         - operatorToken: []
       parameters:
         - $ref: "#/components/parameters/CorrelationId"
+        - $ref: "#/components/parameters/IdempotencyKey"
       requestBody:
         required: true
         content:
@@ -545,6 +555,7 @@ paths:
           schema:
             type: string
         - $ref: "#/components/parameters/CorrelationId"
+        - $ref: "#/components/parameters/IdempotencyKey"
       requestBody:
         required: true
         content:
@@ -629,6 +640,7 @@ paths:
           schema:
             type: string
         - $ref: "#/components/parameters/CorrelationId"
+        - $ref: "#/components/parameters/IdempotencyKey"
       requestBody:
         required: true
         content:
@@ -680,6 +692,7 @@ paths:
           schema:
             type: string
         - $ref: "#/components/parameters/CorrelationId"
+        - $ref: "#/components/parameters/IdempotencyKey"
       requestBody:
         required: true
         content:
@@ -726,6 +739,7 @@ paths:
             type: string
             examples: ["*", "avila", "avila.sales.invoice.issue"]
         - $ref: "#/components/parameters/CorrelationId"
+        - $ref: "#/components/parameters/IdempotencyKey"
       requestBody:
         required: true
         content:
@@ -775,6 +789,20 @@ paths:
           required: false
           schema:
             type: string
+        - name: occurredAfter
+          in: query
+          required: false
+          description: Límite inferior inclusivo por occurred_at.
+          schema:
+            type: string
+            format: date-time
+        - name: occurredBefore
+          in: query
+          required: false
+          description: Límite superior exclusivo por occurred_at.
+          schema:
+            type: string
+            format: date-time
         - name: limit
           in: query
           required: false
@@ -793,7 +821,7 @@ paths:
                 items:
                   $ref: "#/components/schemas/AdminAuditChangeDto"
         "400":
-          description: Límite inválido.
+          description: Límite inválido o ventana occurredAfter >= occurredBefore.
           content:
             application/problem+json:
               schema:
@@ -828,11 +856,29 @@ components:
       in: header
       required: false
       description: |
-        Correlación de la operación. Si falta o no es segura, el middleware genera una; el valor
-        efectivo se devuelve en el mismo header y se persiste en la fila de auditoría.
+        Correlación de la operación. Si falta, el middleware genera una; si está presente debe
+        ser un único valor de 1-128 caracteres de `[A-Za-z0-9._:-]`, o la solicitud se rechaza
+        con `400 invalid_correlation_id`. El valor efectivo se devuelve en el mismo header y se
+        persiste en auditoría e idempotencia.
       schema:
         type: string
         maxLength: 128
+        pattern: '^[A-Za-z0-9._:-]+$'
+    IdempotencyKey:
+      name: Idempotency-Key
+      in: header
+      required: true
+      description: |
+        Clave de idempotencia obligatoria en mutaciones administrativas. Se scopea a
+        `(operation, actor_subject, key)`. Misma clave y mismo request devuelve la respuesta
+        original con `Idempotency-Replayed: true` y el `X-Correlation-ID` original; misma clave
+        y request distinto devuelve `409 idempotency_key_conflict`. Formato: 1-128 caracteres
+        de `[A-Za-z0-9._:-]`.
+      schema:
+        type: string
+        minLength: 1
+        maxLength: 128
+        pattern: '^[A-Za-z0-9._:-]+$'
   schemas:
     HealthResponse:
       type: object
@@ -1259,19 +1305,19 @@ components:
     SetPlanEntitlementRequest:
       type: object
       additionalProperties: false
-      required: [granted]
+      required: [granted, reason]
       properties:
         granted: { type: boolean }
+        reason: { type: string, maxLength: 500 }
     UpsertTenantEntitlementRequest:
       type: object
       additionalProperties: false
-      required: [status]
+      required: [status, reason]
       properties:
         status: { type: string }
         source:
           type: [string, "null"]
-        reason:
-          type: [string, "null"]
+        reason: { type: string, maxLength: 500 }
         effectiveFrom:
           type: [string, "null"]
           format: date-time
@@ -1281,7 +1327,7 @@ components:
     UpsertTenantFeatureFlagRequest:
       type: object
       additionalProperties: false
-      required: [enabled]
+      required: [enabled, reason]
       properties:
         enabled: { type: boolean }
         effectiveFrom:
@@ -1290,13 +1336,11 @@ components:
         expiresAt:
           type: [string, "null"]
           format: date-time
-        reason:
-          type: [string, "null"]
+        reason: { type: string, maxLength: 500 }
     UpsertKillSwitchRequest:
       type: object
       additionalProperties: false
-      required: [enabled]
+      required: [enabled, reason]
       properties:
         enabled: { type: boolean }
-        reason:
-          type: [string, "null"]
+        reason: { type: string, maxLength: 500 }

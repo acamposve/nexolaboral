@@ -4,6 +4,10 @@
 **Rama:** `feat/f0-catalogs-audit-and-dashboard-shell` (PR #3)  
 **Alcance:** follow-up de F0; no autoriza producción, datos reales ni integración con las apps.
 
+> **Follow-up:** F0.2 (PR #4) agrega idempotencia en mutaciones, correlación estricta, edición
+> administrativa/auditoría en el dashboard y el contrato OIDC/sesión. Ver
+> [F0_2_RISKS_AND_LIMITATIONS.md](F0_2_RISKS_AND_LIMITATIONS.md).
+
 ---
 
 ## 1. Resumen

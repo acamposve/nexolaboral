@@ -8,9 +8,10 @@ Base común y orquestador de tres productos que hoy viven en repositorios separa
 | **BP Laboral** | `acamposve/bp-laboral` | Personas, cargos, compensación, beneficios y desempeño |
 | **Convenciones** | `acamposve/convencion-aspire-ai` | Inteligencia documental sobre convenciones colectivas |
 
-> **Estado (2026-12-27):** PR #1 (constitución/auditoría) y PR #2 (fundación F0) mergeados. El
-> PR #3 abre F0.1: catálogos, API administrativa, auditoría append-only, roles PostgreSQL
-> separados y dashboard mínimo. No hay despliegue a producción ni autorización de datos reales.
+> **Estado (2026-12-27):** PR #1, #2 y #3 mergeados. El PR #4 abre F0.2: endurecimiento de
+> `/v1/admin` con idempotencia y correlación estricta, edición administrativa y auditoría filtrable
+> en el dashboard, y contrato técnico de OIDC/sesión. No hay despliegue a producción ni
+> autorización de datos reales.
 
 PostgreSQL es la única base de datos y la plataforma objetivo de persistencia, identidad y
 almacenamiento. No se introduce una dependencia activa de Supabase en este repositorio.
@@ -24,17 +25,19 @@ almacenamiento. No se introduce una dependencia activa de Supabase en este repos
 | [docs/COMMON_EXTRACTION_MATRIX.md](docs/COMMON_EXTRACTION_MATRIX.md) | Inventario común, divergencias de esquema y riesgos de acoplamiento |
 | [docs/SINGLE_DROPLET_PLAN.md](docs/SINGLE_DROPLET_PLAN.md) | Propuesta de unificación en un solo droplet |
 | [docs/adr/](docs/adr/README.md) | ADR-001 identidad, ADR-002 tenancy/RLS, ADR-003 entitlements, ADR-004 almacenamiento/catálogos |
-| [docs/DB_ROLES.md](docs/DB_ROLES.md) | Roles PostgreSQL exactos: lectura, administración, append y lectura de auditoría |
+| [docs/DB_ROLES.md](docs/DB_ROLES.md) | Roles PostgreSQL exactos: lectura, administración, append, auditoría e idempotencia |
+| [docs/OIDC_SESSION_CONTRACT.md](docs/OIDC_SESSION_CONTRACT.md) | Contrato propuesto de OIDC/BFF, sesión y reemplazo gradual de HMAC |
 | [docs/openapi/platform-api.v1.yaml](docs/openapi/platform-api.v1.yaml) | Contrato HTTP/OpenAPI del control plane |
-| [docs/F0_1_RISKS_AND_LIMITATIONS.md](docs/F0_1_RISKS_AND_LIMITATIONS.md) | Riesgos, límites y verificación de F0.1 |
+| [docs/F0_2_RISKS_AND_LIMITATIONS.md](docs/F0_2_RISKS_AND_LIMITATIONS.md) | Riesgos, límites y verificación de F0.2 |
+| [docs/F0_1_RISKS_AND_LIMITATIONS.md](docs/F0_1_RISKS_AND_LIMITATIONS.md) | Evidencia histórica de F0.1 |
 | [docs/F0_RISKS_AND_LIMITATIONS.md](docs/F0_RISKS_AND_LIMITATIONS.md) | Evidencia histórica de F0 |
 
 ## Estructura del repositorio
 
 ```text
-src/platform-api/     API F0.1 (.NET 10): evaluación, catálogos, administración, auditoría
-src/dashboard/        Dashboard React + Vite (sólo consume el Platform API)
-db/                   roles.sql, migraciones 0001-0004 y seed sintético de dev
+src/platform-api/     API F0.2 (.NET 10): evaluación, catálogos, administración, auditoría e idempotencia
+src/dashboard/        Dashboard React + Vite (mapeos, toggles y auditoría; sólo consume el API)
+db/                   roles.sql, migraciones 0001-0005 y seed sintético de dev
 deploy/               compose.stage.yml, Caddyfile y bootstrap de PostgreSQL
 scripts/              migrate.sh, test-integration.sh y helpers de tokens de desarrollo
 tests/                Unit tests e integration tests HTTP contra PostgreSQL real
@@ -83,23 +86,38 @@ TOKEN=$(python3 scripts/dev/mint-operator-token.py \
   --subject acamposve --scope platform.admin --scope platform.audit.read)
 
 curl -sS http://localhost/v1/admin/tenants -H "Authorization: Bearer $TOKEN"
+
+# Las mutaciones exigen Idempotency-Key y un motivo para los toggles.
+curl -sS -X PUT http://localhost/v1/admin/kill-switches/avila.mantenimiento \
+  -H "Authorization: Bearer $TOKEN" \
+  -H 'Idempotency-Key: 7f2c4c9e-2d5b-4ef7-9a3e-2b7c8d1e6f40' \
+  -H 'X-Correlation-ID: manual-mantenimiento-001' \
+  -H 'Content-Type: application/json' \
+  -d '{"enabled":true,"reason":"Ventana de mantenimiento"}'
 ```
 
-El dashboard pide ese operator token en pantalla y lo mantiene sólo en memoria. Es un puente
-temporal F0.1; el objetivo es OIDC propio con MFA (ADR-001). No se usa Supabase Auth.
+El dashboard pide ese operator token en pantalla y lo mantiene sólo en memoria. Para la vista de
+auditoría el token además debe incluir `platform.audit.read`. Es un puente temporal F0.2; el
+objetivo es OIDC propio con BFF, cookie de sesión y MFA
+([contrato](docs/OIDC_SESSION_CONTRACT.md)). No se usa Supabase Auth.
 
 > No aplicar `db/dev/` en producción. Los tokens `op1.*` y `v1.*` son bridges de stage y no
 > identidad de usuario final.
 
-## API F0.1
+## API F0.2
 
 | Ruta | Auth | Uso |
 |---|---|---|
 | `GET /health`, `/health/live`, `/health/ready`, `/version` | Anónimo | Salud, readiness y versión |
 | `POST /v1/entitlements/evaluate` | Service token (`v1.*`) | Evalúa entitlements con tenant resuelto por servidor |
 | `GET /v1/catalogs/...` | Service token u operator token | Países, estados, municipios y monedas (sólo lectura) |
-| `/v1/admin/tenants`, `/apps`, `/features`, `/entitlements`, `/flags`, `/kill-switches` | Operator token con `platform.admin` | Administración mínima con auditoría |
-| `GET /v1/admin/changes` | Operator token con `platform.audit.read` | Lee el log append-only por tenant/app/correlación |
+| `/v1/admin/tenants`, `/apps`, `/features`, `/entitlements`, `/flags`, `/kill-switches` | Operator token con `platform.admin` + `Idempotency-Key` en mutaciones | Administración con auditoría e idempotencia |
+| `GET /v1/admin/changes` | Operator token con `platform.audit.read` | Auditoría por tenant/app/correlación y `occurredAfter`/`occurredBefore` |
+
+Todas las mutaciones `/v1/admin` requieren `Idempotency-Key`; la misma clave con el mismo request
+reproduce la respuesta original y con un request distinto devuelve `409`. `X-Correlation-ID` se
+valida estrictamente: ausente se genera, presente e inválido devuelve `400`. La regla de
+idempotencia, el TTL de 24 horas y los grants están en [docs/DB_ROLES.md](docs/DB_ROLES.md).
 
 El contrato completo está en [docs/openapi/platform-api.v1.yaml](docs/openapi/platform-api.v1.yaml).
 La cadena de evaluación es: kill switch → estado del tenant → entitlement del plan → concesión del
@@ -115,7 +133,7 @@ misma transacción que el cambio, con `actor_subject`, `before_state`, `after_st
 | BP Laboral | **CONDICIONAL** | Droplet de prueba desplegado; CI y tests reportados | RLS/defensa en base, containerización, flags/entitlements por tenant |
 | Ávila ERP | **BLOQUEADA** | Sin artefacto desplegable ni frontend; el worker no existe | Frontend, worker, container, cableado de flags y despliegue de stage |
 
-El detalle está en [docs/AUDIT_STAGE.md](docs/AUDIT_STAGE.md). F0.1 no modifica las apps.
+El detalle está en [docs/AUDIT_STAGE.md](docs/AUDIT_STAGE.md). F0.2 no modifica las apps.
 
 ## Gobierno del repositorio
 
@@ -123,12 +141,14 @@ El detalle está en [docs/AUDIT_STAGE.md](docs/AUDIT_STAGE.md). F0.1 no modifica
   sin auto-merge y sin pushes directos, force-push ni borrado.
 - El único bypass es el usuario `acamposve`, limitado a la regla de Pull Request. El propietario
   es el único que revisa y hace merge; ningún agente ni automatización hace merge.
-- Cada cambio entra por una rama y un PR. El PR #3 está abierto y **no se ha mergeado**.
+- Cada cambio entra por una rama y un PR. El PR #4 está abierto y **no se ha mergeado**.
 
 ## Próximos pasos
 
-1. Revisión y aprobación del modelo de roles, la API administrativa y el seed de catálogos.
-2. Reemplazar los puentes `v1.*`/`op1.*` por OIDC y retirar secretos HMAC.
-3. Implementar RLS en BP Laboral y decidir multi-company en Convenciones.
-4. Completar catálogos, idempotencia/rate limiting y UI administrativa.
+1. Revisión y aprobación de F0.2: idempotencia, correlación estricta, UI administrativa y contrato
+   OIDC.
+2. Implementar el contrato OIDC/BFF, MFA y sesiones revocables; retirar gradualmente los puentes
+   HMAC.
+3. Rate limiting, revocación de tokens, edición de vigencias y UI de entitlements de plan.
+4. Implementar RLS en BP Laboral y decidir multi-company en Convenciones.
 5. Integrar las aplicaciones al control plane y avanzar al stage unificado.

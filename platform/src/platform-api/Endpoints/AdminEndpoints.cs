@@ -85,14 +85,19 @@ public static class AdminEndpoints
         AdminEndpointHelpers.ExecuteAsync(
             async () =>
             {
-                string actor = AdminEndpointHelpers.RequireActorSubject(context);
-                string correlationId = AdminEndpointHelpers.CorrelationId(context);
-                AdminTenantDto tenant = await store.CreateTenantAsync(
+                IdempotencyContext idempotency = AdminEndpointHelpers.Idempotency(
+                    context,
+                    AdminIdempotencyOperations.CreateTenant,
+                    "tenant:new",
+                    request);
+                AdminWriteResult<AdminTenantDto> result = await store.CreateTenantAsync(
                     request,
-                    actor,
-                    correlationId,
+                    idempotency,
                     cancellationToken);
-                return Results.Created($"/v1/admin/tenants/{tenant.Id}", tenant);
+                return AdminEndpointHelpers.IdempotentResponse(
+                    context,
+                    result,
+                    tenant => Results.Created($"/v1/admin/tenants/{tenant.Id}", tenant));
             },
             logger);
 
@@ -106,15 +111,20 @@ public static class AdminEndpoints
         AdminEndpointHelpers.ExecuteAsync(
             async () =>
             {
-                string actor = AdminEndpointHelpers.RequireActorSubject(context);
-                string correlationId = AdminEndpointHelpers.CorrelationId(context);
-                AdminTenantDto tenant = await store.UpdateTenantAsync(
+                IdempotencyContext idempotency = AdminEndpointHelpers.Idempotency(
+                    context,
+                    AdminIdempotencyOperations.UpdateTenant,
+                    $"tenantId={tenantId:D}",
+                    request);
+                AdminWriteResult<AdminTenantDto> result = await store.UpdateTenantAsync(
                     tenantId,
                     request,
-                    actor,
-                    correlationId,
+                    idempotency,
                     cancellationToken);
-                return Results.Ok(tenant);
+                return AdminEndpointHelpers.IdempotentResponse(
+                    context,
+                    result,
+                    tenant => Results.Ok(tenant));
             },
             logger);
 
@@ -129,16 +139,21 @@ public static class AdminEndpoints
         AdminEndpointHelpers.ExecuteAsync(
             async () =>
             {
-                string actor = AdminEndpointHelpers.RequireActorSubject(context);
-                string correlationId = AdminEndpointHelpers.CorrelationId(context);
-                AdminTenantAppDto mapping = await store.UpsertTenantAppAsync(
+                IdempotencyContext idempotency = AdminEndpointHelpers.Idempotency(
+                    context,
+                    AdminIdempotencyOperations.UpsertTenantApp,
+                    $"tenantId={tenantId:D};appKey={appKey}",
+                    request);
+                AdminWriteResult<AdminTenantAppDto> result = await store.UpsertTenantAppAsync(
                     tenantId,
                     appKey,
                     request,
-                    actor,
-                    correlationId,
+                    idempotency,
                     cancellationToken);
-                return Results.Ok(mapping);
+                return AdminEndpointHelpers.IdempotentResponse(
+                    context,
+                    result,
+                    mapping => Results.Ok(mapping));
             },
             logger);
 
@@ -151,14 +166,19 @@ public static class AdminEndpoints
         AdminEndpointHelpers.ExecuteAsync(
             async () =>
             {
-                string actor = AdminEndpointHelpers.RequireActorSubject(context);
-                string correlationId = AdminEndpointHelpers.CorrelationId(context);
-                AdminPlanDto plan = await store.UpsertPlanAsync(
+                IdempotencyContext idempotency = AdminEndpointHelpers.Idempotency(
+                    context,
+                    AdminIdempotencyOperations.UpsertPlan,
+                    "plan",
+                    request);
+                AdminWriteResult<AdminPlanDto> result = await store.UpsertPlanAsync(
                     request,
-                    actor,
-                    correlationId,
+                    idempotency,
                     cancellationToken);
-                return Results.Ok(plan);
+                return AdminEndpointHelpers.IdempotentResponse(
+                    context,
+                    result,
+                    plan => Results.Ok(plan));
             },
             logger);
 
@@ -171,14 +191,19 @@ public static class AdminEndpoints
         AdminEndpointHelpers.ExecuteAsync(
             async () =>
             {
-                string actor = AdminEndpointHelpers.RequireActorSubject(context);
-                string correlationId = AdminEndpointHelpers.CorrelationId(context);
-                AdminFeatureDefinitionDto feature = await store.UpsertFeatureAsync(
+                IdempotencyContext idempotency = AdminEndpointHelpers.Idempotency(
+                    context,
+                    AdminIdempotencyOperations.UpsertFeature,
+                    "feature",
+                    request);
+                AdminWriteResult<AdminFeatureDefinitionDto> result = await store.UpsertFeatureAsync(
                     request,
-                    actor,
-                    correlationId,
+                    idempotency,
                     cancellationToken);
-                return Results.Ok(feature);
+                return AdminEndpointHelpers.IdempotentResponse(
+                    context,
+                    result,
+                    feature => Results.Ok(feature));
             },
             logger);
 
@@ -193,16 +218,21 @@ public static class AdminEndpoints
         AdminEndpointHelpers.ExecuteAsync(
             async () =>
             {
-                string actor = AdminEndpointHelpers.RequireActorSubject(context);
-                string correlationId = AdminEndpointHelpers.CorrelationId(context);
-                AdminPlanEntitlementDto entitlement = await store.SetPlanEntitlementAsync(
+                IdempotencyContext idempotency = AdminEndpointHelpers.Idempotency(
+                    context,
+                    AdminIdempotencyOperations.SetPlanEntitlement,
+                    $"planCode={planCode};capabilityKey={capabilityKey}",
+                    request);
+                AdminWriteResult<AdminPlanEntitlementDto> result = await store.SetPlanEntitlementAsync(
                     planCode,
                     capabilityKey,
                     request,
-                    actor,
-                    correlationId,
+                    idempotency,
                     cancellationToken);
-                return Results.Ok(entitlement);
+                return AdminEndpointHelpers.IdempotentResponse(
+                    context,
+                    result,
+                    entitlement => Results.Ok(entitlement));
             },
             logger);
 
@@ -217,16 +247,22 @@ public static class AdminEndpoints
         AdminEndpointHelpers.ExecuteAsync(
             async () =>
             {
-                string actor = AdminEndpointHelpers.RequireActorSubject(context);
-                string correlationId = AdminEndpointHelpers.CorrelationId(context);
-                AdminTenantEntitlementDto entitlement = await store.UpsertTenantEntitlementAsync(
-                    tenantId,
-                    capabilityKey,
-                    request,
-                    actor,
-                    correlationId,
-                    cancellationToken);
-                return Results.Ok(entitlement);
+                IdempotencyContext idempotency = AdminEndpointHelpers.Idempotency(
+                    context,
+                    AdminIdempotencyOperations.UpsertTenantEntitlement,
+                    $"tenantId={tenantId:D};capabilityKey={capabilityKey}",
+                    request);
+                AdminWriteResult<AdminTenantEntitlementDto> result =
+                    await store.UpsertTenantEntitlementAsync(
+                        tenantId,
+                        capabilityKey,
+                        request,
+                        idempotency,
+                        cancellationToken);
+                return AdminEndpointHelpers.IdempotentResponse(
+                    context,
+                    result,
+                    entitlement => Results.Ok(entitlement));
             },
             logger);
 
@@ -241,16 +277,22 @@ public static class AdminEndpoints
         AdminEndpointHelpers.ExecuteAsync(
             async () =>
             {
-                string actor = AdminEndpointHelpers.RequireActorSubject(context);
-                string correlationId = AdminEndpointHelpers.CorrelationId(context);
-                AdminTenantFeatureFlagDto flag = await store.UpsertTenantFeatureFlagAsync(
-                    tenantId,
-                    featureKey,
-                    request,
-                    actor,
-                    correlationId,
-                    cancellationToken);
-                return Results.Ok(flag);
+                IdempotencyContext idempotency = AdminEndpointHelpers.Idempotency(
+                    context,
+                    AdminIdempotencyOperations.UpsertTenantFeatureFlag,
+                    $"tenantId={tenantId:D};featureKey={featureKey}",
+                    request);
+                AdminWriteResult<AdminTenantFeatureFlagDto> result =
+                    await store.UpsertTenantFeatureFlagAsync(
+                        tenantId,
+                        featureKey,
+                        request,
+                        idempotency,
+                        cancellationToken);
+                return AdminEndpointHelpers.IdempotentResponse(
+                    context,
+                    result,
+                    flag => Results.Ok(flag));
             },
             logger);
 
@@ -264,15 +306,20 @@ public static class AdminEndpoints
         AdminEndpointHelpers.ExecuteAsync(
             async () =>
             {
-                string actor = AdminEndpointHelpers.RequireActorSubject(context);
-                string correlationId = AdminEndpointHelpers.CorrelationId(context);
-                AdminKillSwitchDto killSwitch = await store.UpsertKillSwitchAsync(
+                IdempotencyContext idempotency = AdminEndpointHelpers.Idempotency(
+                    context,
+                    AdminIdempotencyOperations.UpsertKillSwitch,
+                    $"key={key}",
+                    request);
+                AdminWriteResult<AdminKillSwitchDto> result = await store.UpsertKillSwitchAsync(
                     key,
                     request,
-                    actor,
-                    correlationId,
+                    idempotency,
                     cancellationToken);
-                return Results.Ok(killSwitch);
+                return AdminEndpointHelpers.IdempotentResponse(
+                    context,
+                    result,
+                    killSwitch => Results.Ok(killSwitch));
             },
             logger);
 }

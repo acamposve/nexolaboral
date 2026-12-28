@@ -1,6 +1,6 @@
 # ADR-001 — Identidad y sesión sobre PostgreSQL/OIDC propio
 
-- **Estado:** Aceptado (mergeado en el PR #2); addendum F0.1 en el PR #3.
+- **Estado:** Aceptado (mergeado en el PR #2); addendum F0.1 en el PR #3; contrato OIDC/sesión F0.2 en el PR #4.
 - **Fecha:** 2026-12-27
 - **Decisores:** Alex Campos Velazquez (`@acamposve`)
 - **Contexto relacionado:** CONSTITUTION.md §5, §6; ADR-003; auditoría de stage.
@@ -118,6 +118,31 @@ F0.1 añade un segundo puente temporal, separado del service token de aplicacion
 La separación de los roles PostgreSQL de lectura, administración, append de auditoría y lectura de
 auditoría está en [docs/DB_ROLES.md](../DB_ROLES.md). El retiro del puente `op1.*` y del puente
 `v1.*` sigue siendo condición previa a producción.
+
+## Addendum F0.2 — Contrato OIDC/sesión y reemplazo gradual (PR #4)
+
+F0.2 no implementa el proveedor OIDC ni cookies de sesión; documenta el contrato técnico en
+[docs/OIDC_SESSION_CONTRACT.md](../OIDC_SESSION_CONTRACT.md) y mantiene intactos los puentes
+actuales. Las decisiones operativas del contrato son:
+
+- **BFF:** el navegador conserva sólo una cookie de sesión opaca `HttpOnly`/`Secure`/`SameSite=Lax`;
+  los access/refresh/ID tokens y el secreto del cliente viven en el servidor. El dashboard no
+  guarda tokens en `localStorage`.
+- **Proveedor:** ASP.NET Core Identity + OpenIddict (o equivalente aprobado), Authorization Code +
+  PKCE, discovery/JWKS, access e ID tokens ≤ 10 minutos, refresh opaco rotado y revocable.
+- **Sesiones:** revocables en PostgreSQL, con idle de 30 minutos, límite absoluto de 12 horas,
+  CSRF obligatorio en mutaciones cookie y MFA para `platform.admin`/`platform.audit.read`.
+- **Sucesión:** Fase 1 convive con `op1.*` y agrega `/auth/*`; Fase 2 convive con `v1.*` y agrega
+  client credentials por app; Fase 3 retira ambos HMAC con criterios de salida y rollback. El
+  actor OIDC puebla `actor_user_id`; el `op1.*` temporal sigue usando `actor_subject` hasta su
+  retiro.
+- **Invariantes:** tenant resuelto por servidor, denegación por defecto, separación de scopes,
+  auditoría append-only, roles PostgreSQL sin ampliación por conveniencia de UI y sin Supabase
+  Auth.
+
+El detalle de endpoints, claims, tablas objetivo, transición y criterios de aceptación está en el
+contrato enlazado. Cualquier implementación requiere un ADR o addendum aprobado y pruebas de
+acceso no autorizado, CSRF, revocación y auditoría.
 
 ## Consecuencias
 

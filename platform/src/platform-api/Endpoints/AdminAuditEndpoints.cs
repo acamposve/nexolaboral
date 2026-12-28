@@ -19,6 +19,8 @@ public static class AdminAuditEndpoints
         Guid? tenantId,
         string? appKey,
         string? correlationId,
+        DateTimeOffset? occurredAfter,
+        DateTimeOffset? occurredBefore,
         int? limit,
         PlatformAuditReader reader,
         ILogger<PlatformAuditReader> logger,
@@ -33,6 +35,17 @@ public static class AdminAuditEndpoints
                 "invalid_limit");
         }
 
+        if (occurredAfter is not null
+            && occurredBefore is not null
+            && occurredAfter >= occurredBefore)
+        {
+            return ApiProblems.Create(
+                StatusCodes.Status400BadRequest,
+                "Invalid request",
+                "occurredAfter must be earlier than occurredBefore.",
+                "invalid_audit_window");
+        }
+
         string? normalizedAppKey = string.IsNullOrWhiteSpace(appKey) ? null : appKey.Trim();
         string? normalizedCorrelation = string.IsNullOrWhiteSpace(correlationId)
             ? null
@@ -43,6 +56,8 @@ public static class AdminAuditEndpoints
                 tenantId,
                 normalizedAppKey,
                 normalizedCorrelation,
+                occurredAfter,
+                occurredBefore,
                 limit ?? 100,
                 cancellationToken)),
             logger);
