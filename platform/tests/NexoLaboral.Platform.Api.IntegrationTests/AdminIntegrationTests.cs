@@ -620,6 +620,122 @@ public sealed class AdminIntegrationTests
         Assert.Equal(5, seenIds.Count);
     }
 
+    [SkippableFact]
+    public async Task Audit_cursor_without_occurred_before_is_rejected_with_400()
+    {
+        Skip.If(!this.fixture.IsConfigured, "Integration database is not configured.");
+        string suffix = Guid.NewGuid().ToString("N")[..10];
+        using HttpClient client = this.fixture.CreateClient(
+            this.fixture.CreateOperatorToken("platform.audit.read"));
+
+        using HttpResponseMessage response = await client.GetAsync(
+            $"/v1/admin/changes?correlationId=cursor-validation-{suffix}&cursorId={Guid.NewGuid()}");
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        Assert.Equal("invalid_audit_cursor", await ReadProblemCodeAsync(response));
+    }
+
+    [SkippableFact]
+    public async Task Audit_listing_is_descending_and_ties_break_by_id_descending()
+    {
+        Skip.If(!this.fixture.IsConfigured, "Integration database is not configured.");
+        string suffix = Guid.NewGuid().ToString("N")[..10];
+        string correlationId = $"order-{suffix}";
+        string setupCorrelationId = $"order-setup-{suffix}";
+
+        using HttpClient client = this.fixture.CreateClient(
+            this.fixture.CreateOperatorToken("platform.admin", "platform.audit.read"));
+
+        // The tenant creation is audited with a different correlation id so the assertions below
+        // only see the rows this test inserts.
+        using HttpResponseMessage tenantResponse = await SendJsonAsync(
+            client,
+            HttpMethod.Post,
+            "/v1/admin/tenants",
+            new { name = $"Order tenant {suffix}" },
+            setupCorrelationId,
+            $"order-tenant-{suffix}");
+        tenantResponse.EnsureSuccessStatusCode();
+        AdminTenantDto? tenant = await tenantResponse.Content.ReadFromJsonAsync<AdminTenantDto>();
+        Assert.NotNull(tenant);
+
+        await using Npgsql.NpgsqlConnection migratorConnection = new(this.fixture.MigratorConnection!);
+        await migratorConnection.OpenAsync();
+
+        // Three rows: two share the newest timestamp (tie), one is older. The listing must be
+        // strictly descending by (occurred_at, id) — newest first, ties broken by id descending.
+        // Timestamps are truncated to microseconds because timestamptz stores microseconds and
+        // .NET ticks include 100 ns units that PostgreSQL would round, breaking equality asserts.
+        DateTimeOffset olderTimestamp = TruncateToMicroseconds(DateTimeOffset.UtcNow.AddMinutes(-1));
+        DateTimeOffset newerTimestamp = TruncateToMicroseconds(DateTimeOffset.UtcNow);
+        Guid tieIdA = Guid.NewGuid();
+        Guid tieIdB = Guid.NewGuid();
+
+        (Guid id, DateTimeOffset occurredAt)[] inserts =
+        [
+            (tieIdA, newerTimestamp),
+            (tieIdB, newerTimestamp),
+            (Guid.NewGuid(), olderTimestamp),
+        ];
+
+        await using Npgsql.NpgsqlTransaction insertTransaction = await migratorConnection.BeginTransactionAsync();
+        foreach ((Guid id, DateTimeOffset occurredAt) in inserts)
+        {
+            await using Npgsql.NpgsqlCommand insertRow = new(
+                """
+                INSERT INTO platform.entitlement_changes
+                    (tenant_id, capability_key, change_type, actor_subject, reason, correlation_id, occurred_at)
+                VALUES
+                    (@tenant, @capability, 'test.order', 'integration-test', 'ordering test', @correlation, @occurred)
+                """,
+                migratorConnection,
+                insertTransaction);
+            insertRow.Parameters.AddWithValue("tenant", tenant.Id);
+            insertRow.Parameters.AddWithValue("capability", $"avila.test.order.{id:N}");
+            insertRow.Parameters.AddWithValue("correlation", correlationId);
+            insertRow.Parameters.AddWithValue("occurred", occurredAt);
+            await insertRow.ExecuteNonQueryAsync();
+        }
+
+        await insertTransaction.CommitAsync();
+
+        using HttpResponseMessage listResponse = await client.GetAsync(
+            $"/v1/admin/changes?correlationId={correlationId}&limit=10");
+        listResponse.EnsureSuccessStatusCode();
+        List<JsonElement>? changes = await listResponse.Content.ReadFromJsonAsync<List<JsonElement>>();
+        Assert.NotNull(changes);
+        Assert.Equal(3, changes.Count);
+
+        // Strictly descending composite order: (occurred_at DESC, id DESC).
+        for (int index = 1; index < changes.Count; index++)
+        {
+            DateTimeOffset previous = changes[index - 1].GetProperty("occurredAt").GetDateTimeOffset();
+            DateTimeOffset current = changes[index].GetProperty("occurredAt").GetDateTimeOffset();
+            Assert.True(
+                previous > current
+                || (previous == current
+                    && string.CompareOrdinal(
+                            changes[index - 1].GetProperty("id").GetString()!,
+                            changes[index].GetProperty("id").GetString()!) > 0),
+                "Rows are not in strict (occurred_at DESC, id DESC) order.");
+        }
+
+        // The two tied rows must be adjacent at the top, in id-descending order.
+        Assert.True(
+            string.CompareOrdinal(
+                changes[0].GetProperty("id").GetString()!,
+                changes[1].GetProperty("id").GetString()!) > 0,
+            "Tied rows are not ordered by id descending.");
+        Assert.Equal(newerTimestamp, changes[0].GetProperty("occurredAt").GetDateTimeOffset());
+        Assert.Equal(newerTimestamp, changes[1].GetProperty("occurredAt").GetDateTimeOffset());
+        Assert.Equal(olderTimestamp, changes[2].GetProperty("occurredAt").GetDateTimeOffset());
+    }
+
+    private static DateTimeOffset TruncateToMicroseconds(DateTimeOffset value)
+    {
+        long ticks = value.UtcTicks;
+        return new DateTimeOffset(ticks - (ticks % 10), value.Offset);
+    }
+
     private static async Task<AdminTenantFeaturesResponse> GetFeaturesAsync(HttpClient client, Guid tenantId)
     {
         AdminTenantFeaturesResponse? response = await client.GetFromJsonAsync<AdminTenantFeaturesResponse>(

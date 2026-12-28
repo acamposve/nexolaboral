@@ -38,6 +38,20 @@ public sealed class EntitlementsClientOptions
     public string CorrelationPrefix { get; set; } = "sdk";
 }
 
+/// <summary>Clock abstraction for cache expiry; defaults to the system clock.</summary>
+public interface IEntitlementsClock
+{
+    DateTimeOffset UtcNow { get; }
+}
+
+/// <summary>System clock used by default.</summary>
+internal sealed class SystemEntitlementsClock : IEntitlementsClock
+{
+    public static readonly SystemEntitlementsClock Instance = new();
+
+    public DateTimeOffset UtcNow => DateTimeOffset.UtcNow;
+}
+
 /// <summary>
 /// Reference client for POST /v1/entitlements/evaluate. Never throws on transport or protocol
 /// failures: any of them resolves to a denied decision with Source "fail_closed" (deny by
@@ -51,6 +65,7 @@ public sealed class EntitlementsClient : IDisposable
     private readonly TimeSpan cacheTtl;
     private readonly string correlationPrefix;
     private readonly bool disposeHttpClient;
+    private IEntitlementsClock clock = SystemEntitlementsClock.Instance;
     private readonly object cacheLock = new();
     private readonly Dictionary<string, (EntitlementDecision Decision, DateTimeOffset ExpiresAt)> cache = [];
 
@@ -101,7 +116,7 @@ public sealed class EntitlementsClient : IDisposable
         lock (this.cacheLock)
         {
             if (this.cache.TryGetValue(capabilityKey, out (EntitlementDecision Decision, DateTimeOffset ExpiresAt) cached)
-                && cached.ExpiresAt > DateTimeOffset.UtcNow)
+                && cached.ExpiresAt > this.clock.UtcNow)
             {
                 return cached.Decision;
             }
@@ -152,7 +167,7 @@ public sealed class EntitlementsClient : IDisposable
             {
                 lock (this.cacheLock)
                 {
-                    this.cache[capabilityKey] = (result, DateTimeOffset.UtcNow + this.cacheTtl);
+                    this.cache[capabilityKey] = (result, this.clock.UtcNow + this.cacheTtl);
                 }
             }
 
@@ -175,6 +190,15 @@ public sealed class EntitlementsClient : IDisposable
         {
             this.cache.Clear();
         }
+    }
+
+    /// <summary>
+    /// Overrides the clock used for cache expiry. Intended for tests; production callers never
+    /// need it. Passing null restores the system clock.
+    /// </summary>
+    public void OverrideClock(IEntitlementsClock? clockOverride)
+    {
+        this.clock = clockOverride ?? SystemEntitlementsClock.Instance;
     }
 
     private static HttpClient CreateHttpClient(EntitlementsClientOptions options)
