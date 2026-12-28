@@ -26,6 +26,10 @@ probó, qué queda pendiente y qué riesgos acepta esta fase de preparación de 
 - SDK TypeScript: `npm ci` desde el lockfile + `tsc --noEmit` OK; Vitest 7/7.
 - Self-test de `validate-env.sh`: 28/28 fixtures de IP.
 
+CI del PR #12: **8/8 jobs success** (run #23 sobre `ec89d09`: build+unit, integration PG18,
+migrations, dashboard, SDK .NET, SDK TS, Redocly, compose config). Queda pendiente sólo la
+revisión y el merge manual por parte del propietario.
+
 ## Pendientes y riesgos aceptados
 
 1. **`CLAUDE_AUDIT_PROMPT.md` es el prompt, no la auditoría.** La revisión intensa con el
