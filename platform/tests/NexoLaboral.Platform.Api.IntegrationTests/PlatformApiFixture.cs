@@ -19,8 +19,9 @@ public sealed class PlatformApiFixture : IDisposable
 {
     public const string TestTenantId = "11111111-1111-1111-1111-111111111111";
 
-    private readonly WebApplicationFactory<Program>? factory;
+    private readonly PlatformApiFactory? factory;
     private readonly Dictionary<string, string?> previousEnvironment = [];
+    private readonly Dictionary<string, string?> factoryConfiguration = [];
 
     public PlatformApiFixture()
     {
@@ -45,12 +46,11 @@ public sealed class PlatformApiFixture : IDisposable
             this.SetEnvironment("Platform__OperatorTokens__Secret", this.OperatorSecret);
             this.SetEnvironment("Platform__ServiceTokens__Secrets__avila", this.ServiceSecret);
 
-            this.factory = new PlatformApiFactory(
-                this.ReadConnection!,
-                this.AdminConnection!,
-                this.AuditConnection!,
-                this.OperatorSecret!,
-                this.ServiceSecret!);
+            this.factory = new PlatformApiFactory(this.BuildConfiguration(new Dictionary<string, string?>()));
+            foreach ((string key, string? value) in this.factory.Configuration)
+            {
+                this.factoryConfiguration[key] = value;
+            }
         }
     }
 
@@ -86,6 +86,21 @@ public sealed class PlatformApiFixture : IDisposable
         }
 
         return this.factory.CreateClient();
+    }
+
+    /// <summary>
+    /// Creates an isolated host instance with configuration overrides, used by tests that need
+    /// small rate limits without affecting the shared fixture's partitions.
+    /// </summary>
+    public WebApplicationFactory<Program> CreateFactoryWithOverrides(
+        IReadOnlyDictionary<string, string?> overrides)
+    {
+        if (!this.IsConfigured)
+        {
+            throw new InvalidOperationException("The integration environment is not configured.");
+        }
+
+        return new PlatformApiFactory(this.BuildConfiguration(overrides));
     }
 
     public string CreateOperatorToken(params string[] scopes)
@@ -127,6 +142,38 @@ public sealed class PlatformApiFixture : IDisposable
         }
     }
 
+    private Dictionary<string, string?> BuildConfiguration(
+        IReadOnlyDictionary<string, string?> overrides)
+    {
+        Dictionary<string, string?> configuration = new()
+        {
+            ["ConnectionStrings:Platform"] = this.ReadConnection,
+            ["ConnectionStrings:PlatformAdmin"] = this.AdminConnection,
+            ["ConnectionStrings:PlatformAudit"] = this.AuditConnection,
+            ["Platform:OperatorTokens:Secret"] = this.OperatorSecret,
+            ["Platform:OperatorTokens:ClockSkewSeconds"] = "60",
+            ["Platform:OperatorTokens:MaxLifetimeSeconds"] = "900",
+            ["Platform:ServiceTokens:Secrets:avila"] = this.ServiceSecret,
+            ["Platform:ServiceTokens:ClockSkewSeconds"] = "60",
+            ["Platform:ServiceTokens:MaxLifetimeSeconds"] = "900",
+            // The shared fixture keeps generous limits because every test class shares one
+            // partition (same actor and remote IP); rate limit tests use their own host.
+            ["RateLimiting:Enabled"] = "true",
+            ["RateLimiting:AdminPermitLimit"] = "10000",
+            ["RateLimiting:AdminWindowSeconds"] = "60",
+            ["RateLimiting:EvaluatePermitLimit"] = "10000",
+            ["RateLimiting:EvaluateWindowSeconds"] = "60",
+            ["RateLimiting:EvaluateQueueLimit"] = "0",
+        };
+
+        foreach ((string key, string? value) in overrides)
+        {
+            configuration[key] = value;
+        }
+
+        return configuration;
+    }
+
     private void SetEnvironment(string name, string? value)
     {
         this.previousEnvironment[name] = Environment.GetEnvironmentVariable(name);
@@ -137,26 +184,12 @@ public sealed class PlatformApiFixture : IDisposable
     {
         private readonly IReadOnlyDictionary<string, string?> configuration;
 
-        public PlatformApiFactory(
-            string readConnection,
-            string adminConnection,
-            string auditConnection,
-            string operatorSecret,
-            string serviceSecret)
+        public PlatformApiFactory(IReadOnlyDictionary<string, string?> configuration)
         {
-            this.configuration = new Dictionary<string, string?>
-            {
-                ["ConnectionStrings:Platform"] = readConnection,
-                ["ConnectionStrings:PlatformAdmin"] = adminConnection,
-                ["ConnectionStrings:PlatformAudit"] = auditConnection,
-                ["Platform:OperatorTokens:Secret"] = operatorSecret,
-                ["Platform:OperatorTokens:ClockSkewSeconds"] = "60",
-                ["Platform:OperatorTokens:MaxLifetimeSeconds"] = "900",
-                ["Platform:ServiceTokens:Secrets:avila"] = serviceSecret,
-                ["Platform:ServiceTokens:ClockSkewSeconds"] = "60",
-                ["Platform:ServiceTokens:MaxLifetimeSeconds"] = "900",
-            };
+            this.configuration = configuration;
         }
+
+        public IReadOnlyDictionary<string, string?> Configuration => this.configuration;
 
         protected override void ConfigureWebHost(IWebHostBuilder builder)
         {

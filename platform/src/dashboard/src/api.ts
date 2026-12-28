@@ -2,6 +2,8 @@ import { buildAuditQuery } from "./lib/audit";
 import type {
   AdminApp,
   AdminAuditChange,
+  AdminFeatureDefinition,
+  AdminPlan,
   AdminTenant,
   AdminTenantApp,
   AdminTenantFeatures,
@@ -190,4 +192,63 @@ export function getAuditChanges(
   token: string,
 ): Promise<ApiResult<AdminAuditChange[]>> {
   return request<AdminAuditChange[]>(`/v1/admin/changes${buildAuditQuery(filters)}`, { token });
+}
+
+export function createTenant(
+  name: string,
+  planCode: string | null,
+  status: string,
+  token: string,
+): Promise<ApiResult<AdminTenant>> {
+  return request<AdminTenant>("/v1/admin/tenants", {
+    token,
+    method: "POST",
+    idempotencyKey: newIdempotencyKey(),
+    body: { name, planCode, status },
+  });
+}
+
+export function updateTenant(
+  tenantId: string,
+  name: string | null,
+  planCode: string | null,
+  status: string,
+  token: string,
+): Promise<ApiResult<AdminTenant>> {
+  return request<AdminTenant>(`/v1/admin/tenants/${tenantId}`, {
+    token,
+    method: "PATCH",
+    idempotencyKey: newIdempotencyKey(),
+    body: { name, planCode, status },
+  });
+}
+
+export function upsertPlan(
+  code: string,
+  name: string,
+  status: string,
+  token: string,
+): Promise<ApiResult<AdminPlan>> {
+  return request<AdminPlan>("/v1/admin/plans", {
+    token,
+    method: "POST",
+    idempotencyKey: newIdempotencyKey(),
+    body: { code, name, status },
+  });
+}
+
+export function upsertFeature(
+  key: string,
+  appKey: string,
+  name: string,
+  description: string | null,
+  defaultEnabled: boolean,
+  token: string,
+): Promise<ApiResult<AdminFeatureDefinition>> {
+  return request<AdminFeatureDefinition>("/v1/admin/features", {
+    token,
+    method: "POST",
+    idempotencyKey: newIdempotencyKey(),
+    body: { key, appKey, name, description, defaultEnabled },
+  });
 }

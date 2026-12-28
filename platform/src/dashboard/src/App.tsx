@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 
 import {
   ApiError,
+  createTenant,
   getApps,
   getAuditChanges,
   getHealth,
@@ -11,6 +12,9 @@ import {
   setKillSwitch,
   setTenantEntitlement,
   setTenantFeatureFlag,
+  updateTenant,
+  upsertFeature,
+  upsertPlan,
   upsertTenantApp,
 } from "./api";
 import {
@@ -20,6 +24,7 @@ import {
   formatWindow,
   onOff,
 } from "./lib/format";
+import { buildNextAuditPageFilters } from "./lib/audit";
 import type {
   AdminApp,
   AdminAuditChange,
@@ -62,6 +67,27 @@ function formatState(value: unknown): string {
   return JSON.stringify(value, null, 2);
 }
 
+/**
+ * An ambiguous failure is one where the mutation may have been applied: a network error after the
+ * request left the browser, or a 503 from the API/database. In those cases the UI offers an
+ * explicit idempotent retry instead of silently firing the mutation again.
+ */
+function isAmbiguousFailure(error: unknown): boolean {
+  if (error instanceof ApiError) {
+    return error.status === 503;
+  }
+
+  return error instanceof TypeError;
+}
+
+function describeAmbiguous(error: unknown): string {
+  if (error instanceof ApiError) {
+    return `HTTP ${error.status}`;
+  }
+
+  return "error de red";
+}
+
 function App() {
   const [health, setHealth] = useState<HealthResponse | null>(null);
   const [version, setVersion] = useState<VersionResponse | null>(null);
@@ -84,6 +110,25 @@ function App() {
   const [auditTo, setAuditTo] = useState("");
   const [auditChanges, setAuditChanges] = useState<AdminAuditChange[]>([]);
   const [auditLoading, setAuditLoading] = useState(false);
+  const [auditPageSize, setAuditPageSize] = useState(50);
+  const [auditHasMore, setAuditHasMore] = useState(false);
+  const [auditLoadingMore, setAuditLoadingMore] = useState(false);
+  const [tenantFormName, setTenantFormName] = useState("");
+  const [tenantFormPlan, setTenantFormPlan] = useState("");
+  const [tenantFormStatus, setTenantFormStatus] = useState("active");
+  const [tenantFormEditingId, setTenantFormEditingId] = useState<string | null>(null);
+  const [planFormCode, setPlanFormCode] = useState("");
+  const [planFormName, setPlanFormName] = useState("");
+  const [planFormStatus, setPlanFormStatus] = useState("active");
+  const [featureFormKey, setFeatureFormKey] = useState("");
+  const [featureFormAppKey, setFeatureFormAppKey] = useState("");
+  const [featureFormName, setFeatureFormName] = useState("");
+  const [featureFormDescription, setFeatureFormDescription] = useState("");
+  const [featureFormDefault, setFeatureFormDefault] = useState(false);
+  const [retryConfirmation, setRetryConfirmation] = useState<{
+    action: () => Promise<void>;
+    description: string;
+  } | null>(null);
 
   useEffect(() => {
     let cancelled = false;
@@ -304,6 +349,13 @@ function App() {
         `Override ${onOff(next)} para ${feature.featureKey}. Correlación: ${result.correlationId ?? "—"}.`,
       );
     } catch (requestError: unknown) {
+      if (isAmbiguousFailure(requestError)) {
+        requestRetryConfirmation(
+          `El cambio del flag ${feature.featureKey} pudo haberse aplicado (error ${describeAmbiguous(requestError)}). Reintentar con la misma Idempotency-Key es seguro: la API reproduce la respuesta original o ejecuta el cambio una sola vez.`,
+          () => toggleFeatureFlag(feature),
+        );
+      }
+
       setError(errorMessage(requestError));
     } finally {
       setLoading(false);
@@ -406,11 +458,12 @@ function App() {
           correlationId: auditCorrelationId.trim() || undefined,
           occurredAfter: auditFrom ? new Date(auditFrom).toISOString() : undefined,
           occurredBefore: auditTo ? new Date(auditTo).toISOString() : undefined,
-          limit: 200,
+          limit: auditPageSize,
         },
         trimmed,
       );
       setAuditChanges(result.data);
+      setAuditHasMore(result.data.length >= auditPageSize);
       setNotice(
         `Auditoría consultada: ${result.data.length} cambios. Correlación: ${result.correlationId ?? "—"}.`,
       );
@@ -418,6 +471,169 @@ function App() {
       setError(errorMessage(requestError));
     } finally {
       setAuditLoading(false);
+    }
+  }
+
+  async function loadMoreAudit(): Promise<void> {
+    const trimmed = token.trim();
+    if (!trimmed || auditChanges.length === 0) {
+      return;
+    }
+
+    const nextFilters = buildNextAuditPageFilters(
+      {
+        tenantId: auditTenantId || undefined,
+        correlationId: auditCorrelationId.trim() || undefined,
+        occurredAfter: auditFrom ? new Date(auditFrom).toISOString() : undefined,
+        occurredBefore: auditTo ? new Date(auditTo).toISOString() : undefined,
+        limit: auditPageSize,
+      },
+      auditChanges,
+      auditPageSize,
+    );
+
+    if (!nextFilters) {
+      setAuditHasMore(false);
+      return;
+    }
+
+    setAuditLoadingMore(true);
+    setError(null);
+
+    try {
+      const result = await getAuditChanges(nextFilters, trimmed);
+      setAuditChanges((previous) => [...previous, ...result.data]);
+      setAuditHasMore(result.data.length >= auditPageSize);
+    } catch (requestError: unknown) {
+      setError(errorMessage(requestError));
+    } finally {
+      setAuditLoadingMore(false);
+    }
+  }
+
+  function requestRetryConfirmation(description: string, action: () => Promise<void>): void {
+    setRetryConfirmation({ action, description });
+  }
+
+  async function saveTenant(): Promise<void> {
+    const trimmed = token.trim();
+    if (!trimmed) {
+      setError("Pegá un operator token para crear o editar un tenant.");
+      return;
+    }
+
+    const name = tenantFormName.trim();
+    if (!name) {
+      setError("El nombre del tenant es obligatorio.");
+      return;
+    }
+
+    setLoading(true);
+    setError(null);
+    setNotice(null);
+
+    try {
+      if (tenantFormEditingId) {
+        const result = await updateTenant(
+          tenantFormEditingId,
+          name,
+          tenantFormPlan.trim() || null,
+          tenantFormStatus,
+          trimmed,
+        );
+        await refreshAdmin();
+        setNotice(`Tenant actualizado. Correlación: ${result.correlationId ?? "—"}.`);
+      } else {
+        const result = await createTenant(name, tenantFormPlan.trim() || null, tenantFormStatus, trimmed);
+        await refreshAdmin();
+        setNotice(`Tenant creado: ${result.data.name}. Correlación: ${result.correlationId ?? "—"}.`);
+      }
+
+      setTenantFormName("");
+      setTenantFormPlan("");
+      setTenantFormStatus("active");
+      setTenantFormEditingId(null);
+    } catch (requestError: unknown) {
+      setError(errorMessage(requestError));
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  function startTenantEdit(tenant: AdminTenant): void {
+    setTenantFormEditingId(tenant.id);
+    setTenantFormName(tenant.name);
+    setTenantFormPlan(tenant.planCode ?? "");
+    setTenantFormStatus(tenant.status);
+  }
+
+  async function savePlan(): Promise<void> {
+    const trimmed = token.trim();
+    if (!trimmed) {
+      setError("Pegá un operator token para crear un plan.");
+      return;
+    }
+
+    const code = planFormCode.trim();
+    const name = planFormName.trim();
+    if (!code || !name) {
+      setError("El código y el nombre del plan son obligatorios.");
+      return;
+    }
+
+    setLoading(true);
+    setError(null);
+    setNotice(null);
+
+    try {
+      const result = await upsertPlan(code, name, planFormStatus, trimmed);
+      setNotice(`Plan ${result.data.code} guardado. Correlación: ${result.correlationId ?? "—"}.`);
+      setPlanFormCode("");
+      setPlanFormName("");
+      setPlanFormStatus("active");
+    } catch (requestError: unknown) {
+      setError(errorMessage(requestError));
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  async function saveFeature(): Promise<void> {
+    const trimmed = token.trim();
+    if (!trimmed) {
+      setError("Pegá un operator token para crear una feature.");
+      return;
+    }
+
+    const key = featureFormKey.trim();
+    const name = featureFormName.trim();
+    if (!key || !name || !featureFormAppKey) {
+      setError("La clave, el nombre y la app de la feature son obligatorios.");
+      return;
+    }
+
+    setLoading(true);
+    setError(null);
+    setNotice(null);
+
+    try {
+      const result = await upsertFeature(
+        key,
+        featureFormAppKey,
+        name,
+        featureFormDescription.trim() || null,
+        featureFormDefault,
+        trimmed,
+      );
+      setNotice(`Feature ${result.data.key} guardada. Correlación: ${result.correlationId ?? "—"}.`);
+      setFeatureFormKey("");
+      setFeatureFormName("");
+      setFeatureFormDescription("");
+      setFeatureFormDefault(false);
+    } catch (requestError: unknown) {
+      setError(errorMessage(requestError));
+    } finally {
+      setLoading(false);
     }
   }
 
@@ -475,6 +691,26 @@ function App() {
         {notice ? (
           <div className="banner notice" role="status">
             {notice}
+          </div>
+        ) : null}
+        {retryConfirmation ? (
+          <div className="banner warning" role="alertdialog" aria-live="assertive">
+            <p>{retryConfirmation.description}</p>
+            <div className="actions">
+              <button
+                type="button"
+                onClick={() => {
+                  const action = retryConfirmation.action;
+                  setRetryConfirmation(null);
+                  void action();
+                }}
+              >
+                Reintentar de forma idempotente
+              </button>
+              <button type="button" onClick={() => setRetryConfirmation(null)}>
+                Descartar
+              </button>
+            </div>
           </div>
         ) : null}
 
@@ -549,6 +785,13 @@ function App() {
                         disabled={loading}
                       >
                         Ver toggles
+                      </button>{" "}
+                      <button
+                        type="button"
+                        onClick={() => startTenantEdit(tenant)}
+                        disabled={loading}
+                      >
+                        Editar
                       </button>
                     </td>
                   </tr>
@@ -556,6 +799,184 @@ function App() {
               </tbody>
             </table>
           )}
+
+          <h3>{tenantFormEditingId ? "Editar tenant" : "Alta de tenant"}</h3>
+          <div className="form-grid">
+            <div>
+              <label htmlFor="tenant-form-name">Nombre</label>
+              <input
+                id="tenant-form-name"
+                value={tenantFormName}
+                maxLength={200}
+                onChange={(event) => setTenantFormName(event.target.value)}
+              />
+            </div>
+            <div>
+              <label htmlFor="tenant-form-plan">Plan (opcional)</label>
+              <input
+                id="tenant-form-plan"
+                value={tenantFormPlan}
+                maxLength={100}
+                onChange={(event) => setTenantFormPlan(event.target.value)}
+                placeholder="Código de plan existente"
+              />
+            </div>
+            <div>
+              <label htmlFor="tenant-form-status">Estado</label>
+              <select
+                id="tenant-form-status"
+                value={tenantFormStatus}
+                onChange={(event) => setTenantFormStatus(event.target.value)}
+              >
+                <option value="pending">pending</option>
+                <option value="active">active</option>
+                <option value="suspended">suspended</option>
+                <option value="closing">closing</option>
+                <option value="closed">closed</option>
+              </select>
+            </div>
+          </div>
+          <div className="actions">
+            <button
+              type="button"
+              onClick={() => void saveTenant()}
+              disabled={loading || !tenantFormName.trim()}
+            >
+              {tenantFormEditingId ? "Guardar tenant" : "Crear tenant"}
+            </button>
+            {tenantFormEditingId ? (
+              <button
+                type="button"
+                onClick={() => {
+                  setTenantFormEditingId(null);
+                  setTenantFormName("");
+                  setTenantFormPlan("");
+                  setTenantFormStatus("active");
+                }}
+              >
+                Cancelar edición
+              </button>
+            ) : null}
+          </div>
+        </section>
+
+        <section className="panel">
+          <h2>Planes</h2>
+          <p className="hint">
+            Crea o actualiza un plan. El código es la clave estable; el estado <code>retired</code>{" "}
+            no se ofrece a nuevos tenants.
+          </p>
+          <div className="form-grid">
+            <div>
+              <label htmlFor="plan-form-code">Código</label>
+              <input
+                id="plan-form-code"
+                value={planFormCode}
+                maxLength={100}
+                onChange={(event) => setPlanFormCode(event.target.value)}
+                placeholder="ej. basico"
+              />
+            </div>
+            <div>
+              <label htmlFor="plan-form-name">Nombre</label>
+              <input
+                id="plan-form-name"
+                value={planFormName}
+                maxLength={200}
+                onChange={(event) => setPlanFormName(event.target.value)}
+              />
+            </div>
+            <div>
+              <label htmlFor="plan-form-status">Estado</label>
+              <select
+                id="plan-form-status"
+                value={planFormStatus}
+                onChange={(event) => setPlanFormStatus(event.target.value)}
+              >
+                <option value="active">active</option>
+                <option value="retired">retired</option>
+              </select>
+            </div>
+          </div>
+          <div className="actions">
+            <button
+              type="button"
+              onClick={() => void savePlan()}
+              disabled={loading || !planFormCode.trim() || !planFormName.trim()}
+            >
+              Guardar plan
+            </button>
+          </div>
+        </section>
+
+        <section className="panel">
+          <h2>Features</h2>
+          <p className="hint">
+            Registra una feature definition. La clave es global y la app debe existir.
+          </p>
+          <div className="form-grid">
+            <div>
+              <label htmlFor="feature-form-key">Clave</label>
+              <input
+                id="feature-form-key"
+                value={featureFormKey}
+                maxLength={200}
+                onChange={(event) => setFeatureFormKey(event.target.value)}
+                placeholder="ej. avila.sales.invoice.issue"
+              />
+            </div>
+            <div>
+              <label htmlFor="feature-form-app">App</label>
+              <select
+                id="feature-form-app"
+                value={featureFormAppKey}
+                onChange={(event) => setFeatureFormAppKey(event.target.value)}
+              >
+                <option value="">Seleccionar app</option>
+                {apps.map((app) => (
+                  <option key={app.id} value={app.key}>
+                    {app.name} ({app.key})
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div>
+              <label htmlFor="feature-form-name">Nombre</label>
+              <input
+                id="feature-form-name"
+                value={featureFormName}
+                maxLength={200}
+                onChange={(event) => setFeatureFormName(event.target.value)}
+              />
+            </div>
+            <div>
+              <label htmlFor="feature-form-description">Descripción</label>
+              <input
+                id="feature-form-description"
+                value={featureFormDescription}
+                maxLength={500}
+                onChange={(event) => setFeatureFormDescription(event.target.value)}
+              />
+            </div>
+            <div>
+              <label htmlFor="feature-form-default">Default habilitada</label>
+              <input
+                id="feature-form-default"
+                type="checkbox"
+                checked={featureFormDefault}
+                onChange={(event) => setFeatureFormDefault(event.target.checked)}
+              />
+            </div>
+          </div>
+          <div className="actions">
+            <button
+              type="button"
+              onClick={() => void saveFeature()}
+              disabled={loading || !featureFormKey.trim() || !featureFormName.trim() || !featureFormAppKey}
+            >
+              Guardar feature
+            </button>
+          </div>
         </section>
 
         <section className="panel">
@@ -830,6 +1251,17 @@ function App() {
             >
               {auditLoading ? "Buscando..." : "Buscar auditoría"}
             </button>
+            <label htmlFor="audit-page-size">Página</label>
+            <select
+              id="audit-page-size"
+              value={auditPageSize}
+              onChange={(event) => setAuditPageSize(Number(event.target.value))}
+            >
+              <option value={25}>25</option>
+              <option value={50}>50</option>
+              <option value={100}>100</option>
+              <option value={200}>200</option>
+            </select>
           </div>
 
           {auditChanges.length === 0 ? (
@@ -881,6 +1313,18 @@ function App() {
               </table>
             </div>
           )}
+
+          {auditHasMore ? (
+            <div className="actions">
+              <button
+                type="button"
+                onClick={() => void loadMoreAudit()}
+                disabled={auditLoadingMore || !token.trim()}
+              >
+                {auditLoadingMore ? "Cargando..." : "Cargar más"}
+              </button>
+            </div>
+          ) : null}
         </section>
       </main>
     </>

@@ -96,3 +96,17 @@ export interface ApiResult<T> {
   correlationId: string | null;
   replayed: boolean;
 }
+
+export interface AdminPlan {
+  code: string;
+  name: string;
+  status: string;
+}
+
+export interface AdminFeatureDefinition {
+  key: string;
+  appKey: string;
+  name: string;
+  description: string | null;
+  defaultEnabled: boolean;
+}

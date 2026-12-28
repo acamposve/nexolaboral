@@ -18,6 +18,7 @@ public static class EntitlementEndpoints
     {
         endpoints.MapPost("/v1/entitlements/evaluate", EvaluateAsync)
             .RequireAuthorization(PlatformPolicies.Service)
+            .RequireRateLimiting(PlatformRateLimiting.EvaluatePolicy)
             .WithName("EvaluateEntitlements")
             .WithTags("Entitlements");
 

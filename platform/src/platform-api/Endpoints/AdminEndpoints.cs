@@ -10,6 +10,7 @@ public static class AdminEndpoints
     {
         RouteGroupBuilder admin = endpoints.MapGroup("/v1/admin")
             .RequireAuthorization(PlatformPolicies.Admin)
+            .RequireRateLimiting(PlatformRateLimiting.AdminPolicy)
             .WithTags("Admin");
 
         admin.MapGet("/tenants", ListTenantsAsync)
