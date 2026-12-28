@@ -1,8 +1,9 @@
 # F0.11 — Riesgos y limitaciones (remediación de auditoría Claude)
 
-Estado: rama `fix/f1-claude-audit-remediation`, PR #13 hacia `main`. Remedia los hallazgos
-H-01..H-09 de la auditoría Claude sobre el commit `07803ea` (PR #12). No modifica `CONSTITUTION.md`
-ni ADR-001..ADR-004, y no toca `avila-erp`, `bp-laboral` ni `convencion-aspire-ai`.
+Estado: rama `fix/f1-claude-audit-remediation`, PR #13 hacia `main` en el repositorio exacto
+`acamposve/nexolaboral-platform`. Remedia los hallazgos H-01..H-09 de la auditoría Claude sobre el
+commit `07803ea` (PR #12). No modifica `CONSTITUTION.md` ni ADR-001..ADR-004, y no toca
+`avila-erp`, `bp-laboral` ni `convencion-aspire-ai`.
 
 ## Qué se implementó y verificó
 
@@ -37,7 +38,11 @@ ni ADR-001..ADR-004, y no toca `avila-erp`, `bp-laboral` ni `convencion-aspire-a
   ausencia); no hay directorios vacíos sin trackear y no hay restos de `.coda/` trackeados ni en
   el diff.
 
-CI del PR #13: se registra en el cuerpo del PR y en el run del HEAD final.
+CI del PR #13: **8/8 jobs success** en el run
+[#52398659743](https://github.com/acamposve/nexolaboral-platform/actions/runs/52398659743) sobre el
+commit de código `dbd2c08` (build+unit, integration PG18, migrations, dashboard, SDK .NET, SDK TS,
+Redocly, compose config + self-test). El commit de cierre de documentación no cambia código y
+re-ejecuta la misma matriz.
 
 ## Pendientes y riesgos aceptados
 
