@@ -32,7 +32,11 @@ y el modelo de roles de `docs/DB_ROLES.md`.
 - SDK TypeScript: `npm ci`, `tsc --noEmit` y Vitest OK; 10/10.
 - `bash deploy/stage-f1/validate-env.sh --self-test`: 31/31 fixtures de IP.
 
-CI del PR #14: se registra en el cuerpo del PR y en el run del HEAD final.
+CI del PR #14: **8/8 jobs success** en el run
+[#52401380995](https://github.com/acamposve/nexolaboral-platform/actions/runs/52401380995) sobre el
+commit de código `bbdb14e` (build+unit, integration PG18, migrations, dashboard, SDK .NET, SDK TS,
+Redocly, compose config + self-test + verificación de allowlist admin). El commit de cierre de
+documentación no cambia código y re-ejecuta la misma matriz.
 
 ## Pendientes y riesgos aceptados
 
