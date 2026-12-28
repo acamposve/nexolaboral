@@ -52,7 +52,9 @@ platform-api (ForwardedHeaders:KnownProxies = IP de Caddy)
 
 0. Guarda previa al arranque: `sh deploy/stage-f1/validate-env.sh` debe imprimir `OK` antes de
    `docker compose up`. El script rechaza `REPLACE_WITH_*`, el placeholder `172.0.0.1`, rangos
-   (`0.0.0.0/0`), wildcards e IPs malformadas en `PLATFORM_KNOWN_PROXIES`.
+   (`0.0.0.0/0`), wildcards e IPs malformadas en `PLATFORM_KNOWN_PROXIES`. Los validadores de IP
+   tienen self-test con fixtures (IPv6 comprimida/loopback `::1` incluida, y rechazos de formato
+   inválido): `sh deploy/stage-f1/validate-env.sh --self-test`.
 1. Resolver la IP de Caddy en `platform-edge` (comando de arriba) y ponerla en
    `PLATFORM_KNOWN_PROXIES`; recrear `platform-api`.
 2. Request legítimo a través de Caddy: la partición de rate limiting usa la IP del cliente.
