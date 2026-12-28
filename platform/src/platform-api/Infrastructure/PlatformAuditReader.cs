@@ -26,12 +26,17 @@ public sealed class PlatformAuditReader
         string? correlationId,
         DateTimeOffset? occurredAfter,
         DateTimeOffset? occurredBefore,
+        Guid? cursorId,
         int limit,
         CancellationToken cancellationToken)
     {
         await using NpgsqlConnection connection =
             await this.databases.Audit.OpenConnectionAsync(cancellationToken);
 
+        // Deterministic keyset pagination: the cursor is the composite (occurred_at, id) of the
+        // last row of the previous page. Rows sharing occurred_at with the cursor are only
+        // returned when their id sorts strictly before the cursor id, so no row is skipped or
+        // repeated even when several events share the same timestamp.
         await using NpgsqlCommand command = new(
             """
             SELECT ec.id,
@@ -55,7 +60,13 @@ public sealed class PlatformAuditReader
               AND (@app_key IS NULL OR a.key = @app_key)
               AND (@correlation_id IS NULL OR ec.correlation_id = @correlation_id)
               AND (@occurred_after IS NULL OR ec.occurred_at >= @occurred_after)
-              AND (@occurred_before IS NULL OR ec.occurred_at < @occurred_before)
+              AND (
+                    @occurred_before IS NULL
+                    OR ec.occurred_at < @occurred_before
+                    OR (@cursor_id IS NOT NULL
+                        AND ec.occurred_at = @occurred_before
+                        AND ec.id < @cursor_id)
+                  )
             ORDER BY ec.occurred_at DESC, ec.id DESC
             LIMIT @limit
             """,
@@ -83,6 +94,10 @@ public sealed class PlatformAuditReader
         command.Parameters.Add(new NpgsqlParameter("occurred_before", NpgsqlDbType.TimestampTz)
         {
             Value = (object?)occurredBefore ?? DBNull.Value,
+        });
+        command.Parameters.Add(new NpgsqlParameter("cursor_id", NpgsqlDbType.Uuid)
+        {
+            Value = (object?)cursorId ?? DBNull.Value,
         });
         command.Parameters.Add(new NpgsqlParameter("limit", NpgsqlDbType.Integer)
         {

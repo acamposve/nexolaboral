@@ -26,6 +26,31 @@ control plane. No modifica ningún repositorio de aplicación.
 Ubicación: `sdk/typescript/entitlements-client.ts`. Sin dependencias: usa `fetch` (Node 18+ y
 todos los navegadores modernos). Los tests están en `sdk/typescript/entitlements-client.test.ts`.
 
+## Cliente de referencia (.NET)
+
+Ubicación: `sdk/dotnet/NexoLaboral.Entitlements.Client/` (proyecto `NexoLaboral.Entitlements.Client`,
+net10.0, sin dependencias más allá del BCL). Equivalente al cliente TypeScript: mismas reglas de
+caché, fail-closed y kill switch, con `X-Correlation-ID` por request y token Bearer resuelto en
+cada llamada (soporta rotación). Tests unitarios en
+`sdk/dotnet/NexoLaboral.Entitlements.Client.Tests/` (8 tests con un `DelegatingHandler` stub).
+
+```csharp
+using NexoLaboral.Entitlements.Client;
+
+var client = new EntitlementsClient(new EntitlementsClientOptions
+{
+    BaseUrl = "https://platform.internal",
+    ServiceToken = () => token,   // v1.* emitido para (app, tenant); rota cada 15 min
+    CacheTtlSeconds = 30,          // opcional; default 30, máximo 60
+});
+
+EntitlementDecision decision = await client.EvaluateAsync("avila.sales.invoice.issue");
+if (!decision.Allowed)
+{
+    // fail-closed: la feature no se ofrece
+}
+```
+
 ```ts
 import { EntitlementsClient } from "../sdk/typescript/entitlements-client";
 

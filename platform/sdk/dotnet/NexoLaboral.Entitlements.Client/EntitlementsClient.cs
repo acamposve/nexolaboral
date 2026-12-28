@@ -1,0 +1,218 @@
+using System.Net.Http.Json;
+using System.Text.Json;
+
+namespace NexoLaboral.Entitlements.Client;
+
+/// <summary>
+/// One entitlement decision returned by the platform evaluation endpoint.
+/// </summary>
+public sealed record EntitlementDecision(
+    string CapabilityKey,
+    bool Allowed,
+    string Reason,
+    string Source);
+
+/// <summary>
+/// Options for <see cref="EntitlementsClient"/>. Contract rules (docs/SDK_INTEGRATION_CONTRACT.md):
+/// cache TTL &lt;= 60s, fail-closed, kill switches never cached.
+/// </summary>
+public sealed class EntitlementsClientOptions
+{
+    public const int MaxCacheTtlSeconds = 60;
+    public const int DefaultCacheTtlSeconds = 30;
+    public const int DefaultTimeoutSeconds = 5;
+
+    /// <summary>Base URL of the platform API, e.g. https://platform.internal.</summary>
+    public string BaseUrl { get; set; } = string.Empty;
+
+    /// <summary>Returns the current service token (v1.*); the caller owns rotation.</summary>
+    public Func<string> ServiceToken { get; set; } = () => string.Empty;
+
+    /// <summary>Cache TTL in seconds. Default 30, clamped to a maximum of 60.</summary>
+    public int CacheTtlSeconds { get; set; } = DefaultCacheTtlSeconds;
+
+    /// <summary>Request timeout in seconds. Default 5.</summary>
+    public int TimeoutSeconds { get; set; } = DefaultTimeoutSeconds;
+
+    /// <summary>Correlation id prefix. Default "sdk".</summary>
+    public string CorrelationPrefix { get; set; } = "sdk";
+}
+
+/// <summary>
+/// Reference client for POST /v1/entitlements/evaluate. Never throws on transport or protocol
+/// failures: any of them resolves to a denied decision with Source "fail_closed" (deny by
+/// default). Successful decisions are cached for the configured TTL; kill-switch decisions and
+/// failures are never cached so they propagate immediately.
+/// </summary>
+public sealed class EntitlementsClient : IDisposable
+{
+    private readonly HttpClient httpClient;
+    private readonly Func<string> serviceToken;
+    private readonly TimeSpan cacheTtl;
+    private readonly string correlationPrefix;
+    private readonly bool disposeHttpClient;
+    private readonly object cacheLock = new();
+    private readonly Dictionary<string, (EntitlementDecision Decision, DateTimeOffset ExpiresAt)> cache = [];
+
+    /// <summary>Creates a client that owns its HttpClient with the configured timeout.</summary>
+    public EntitlementsClient(EntitlementsClientOptions options)
+        : this(CreateHttpClient(options), options, disposeHttpClient: true)
+    {
+    }
+
+    /// <summary>Creates a client over a caller-supplied HttpClient (e.g. for tests or IHttpClientFactory).</summary>
+    public EntitlementsClient(HttpClient httpClient, EntitlementsClientOptions options)
+        : this(httpClient, options, disposeHttpClient: false)
+    {
+    }
+
+    private EntitlementsClient(HttpClient httpClient, EntitlementsClientOptions options, bool disposeHttpClient)
+    {
+        if (string.IsNullOrWhiteSpace(options.BaseUrl))
+        {
+            throw new ArgumentException("BaseUrl is required.", nameof(options));
+        }
+
+        this.httpClient = httpClient;
+        this.serviceToken = options.ServiceToken;
+        this.disposeHttpClient = disposeHttpClient;
+        this.cacheTtl = TimeSpan.FromSeconds(
+            Math.Clamp(options.CacheTtlSeconds, 0, EntitlementsClientOptions.MaxCacheTtlSeconds));
+        this.correlationPrefix = string.IsNullOrWhiteSpace(options.CorrelationPrefix)
+            ? "sdk"
+            : options.CorrelationPrefix;
+
+        // The caller-supplied HttpClient may not carry a BaseAddress; the options always do.
+        if (this.httpClient.BaseAddress is null)
+        {
+            this.httpClient.BaseAddress = new Uri(options.BaseUrl);
+        }
+    }
+
+    /// <summary>
+    /// Evaluates one capability. Never throws: network errors, timeouts, non-success status codes
+    /// and malformed bodies all resolve to a denied decision with Source "fail_closed".
+    /// </summary>
+    public async Task<EntitlementDecision> EvaluateAsync(
+        string capabilityKey,
+        string? correlationId = null,
+        CancellationToken cancellationToken = default)
+    {
+        lock (this.cacheLock)
+        {
+            if (this.cache.TryGetValue(capabilityKey, out (EntitlementDecision Decision, DateTimeOffset ExpiresAt) cached)
+                && cached.ExpiresAt > DateTimeOffset.UtcNow)
+            {
+                return cached.Decision;
+            }
+
+            if (cached.Decision is not null)
+            {
+                this.cache.Remove(capabilityKey);
+            }
+        }
+
+        try
+        {
+            using HttpRequestMessage request = new(HttpMethod.Post, "/v1/entitlements/evaluate");
+            request.Headers.Accept.ParseAdd("application/json");
+            request.Headers.Authorization = new System.Net.Http.Headers.AuthenticationHeaderValue(
+                "Bearer",
+                this.serviceToken());
+            request.Headers.TryAddWithoutValidation(
+                "X-Correlation-ID",
+                correlationId ?? this.NewCorrelationId());
+            request.Content = JsonContent.Create(new { capabilities = new[] { capabilityKey } });
+
+            using HttpResponseMessage response = await this.httpClient.SendAsync(request, cancellationToken);
+            if (!response.IsSuccessStatusCode)
+            {
+                // 401/403/429/5xx: fail closed, do not cache.
+                return Denied(capabilityKey);
+            }
+
+            EvaluationResponse? payload = await response.Content
+                .ReadFromJsonAsync<EvaluationResponse>(cancellationToken);
+            EntitlementDecisionDto? decision = payload?.Decisions?.FirstOrDefault(
+                candidate => candidate.CapabilityKey == capabilityKey);
+            if (decision is null)
+            {
+                // Malformed or incomplete response: fail closed, do not cache.
+                return Denied(capabilityKey);
+            }
+
+            var result = new EntitlementDecision(
+                decision.CapabilityKey,
+                decision.Allowed,
+                decision.Reason ?? string.Empty,
+                decision.Source ?? "effective");
+
+            // Kill switch decisions must propagate immediately: never cache them.
+            if (!string.Equals(result.Source, "kill_switch", StringComparison.Ordinal))
+            {
+                lock (this.cacheLock)
+                {
+                    this.cache[capabilityKey] = (result, DateTimeOffset.UtcNow + this.cacheTtl);
+                }
+            }
+
+            return result;
+        }
+        catch (Exception exception) when (exception is HttpRequestException
+            or TaskCanceledException
+            or JsonException
+            or NotSupportedException)
+        {
+            // Network error, timeout or JSON parse failure: fail closed, do not cache.
+            return Denied(capabilityKey);
+        }
+    }
+
+    /// <summary>Drops every cached decision. Useful after a token rotation.</summary>
+    public void ClearCache()
+    {
+        lock (this.cacheLock)
+        {
+            this.cache.Clear();
+        }
+    }
+
+    private static HttpClient CreateHttpClient(EntitlementsClientOptions options)
+    {
+        HttpClient client = new()
+        {
+            BaseAddress = new Uri(options.BaseUrl),
+            Timeout = TimeSpan.FromSeconds(options.TimeoutSeconds),
+        };
+        return client;
+    }
+
+    private static EntitlementDecision Denied(string capabilityKey) => new(
+        capabilityKey,
+        Allowed: false,
+        Reason: "Evaluation unavailable; denied by default.",
+        Source: "fail_closed");
+
+    private string NewCorrelationId()
+    {
+        string randomPart = Guid.NewGuid().ToString("N")[..12];
+        return $"{this.correlationPrefix}-{randomPart}";
+    }
+
+    /// <summary>Disposes the owned HttpClient, if any.</summary>
+    public void Dispose()
+    {
+        if (this.disposeHttpClient)
+        {
+            this.httpClient.Dispose();
+        }
+    }
+
+    private sealed record EvaluationResponse(IReadOnlyList<EntitlementDecisionDto>? Decisions);
+
+    private sealed record EntitlementDecisionDto(
+        string CapabilityKey,
+        bool Allowed,
+        string? Reason,
+        string? Source);
+}

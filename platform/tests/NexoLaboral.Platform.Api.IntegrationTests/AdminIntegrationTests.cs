@@ -523,6 +523,103 @@ public sealed class AdminIntegrationTests
         await Assert.ThrowsAsync<Npgsql.PostgresException>(() => auditorIdempotency.ExecuteScalarAsync());
     }
 
+    [SkippableFact]
+    public async Task Audit_pagination_with_same_timestamp_events_is_deterministic()
+    {
+        Skip.If(!this.fixture.IsConfigured, "Integration database is not configured.");
+        string suffix = Guid.NewGuid().ToString("N")[..10];
+        string correlationId = $"cursor-{suffix}";
+        string setupCorrelationId = $"cursor-setup-{suffix}";
+
+        using HttpClient client = this.fixture.CreateClient(
+            this.fixture.CreateOperatorToken("platform.admin", "platform.audit.read"));
+
+        // Create the tenant with a different correlation id: the 5 audit rows inserted below are
+        // the only ones carrying the test correlation id, so the pagination assertions are exact.
+        using HttpResponseMessage tenantResponse = await SendJsonAsync(
+            client,
+            HttpMethod.Post,
+            "/v1/admin/tenants",
+            new { name = $"Cursor tenant {suffix}" },
+            setupCorrelationId,
+            $"cursor-tenant-{suffix}");
+        tenantResponse.EnsureSuccessStatusCode();
+        AdminTenantDto? tenant = await tenantResponse.Content.ReadFromJsonAsync<AdminTenantDto>();
+        Assert.NotNull(tenant);
+
+        await using Npgsql.NpgsqlConnection migratorConnection = new(this.fixture.MigratorConnection!);
+        await migratorConnection.OpenAsync();
+        DateTimeOffset sharedTimestamp = DateTimeOffset.UtcNow;
+
+        // The audit table is append-only (UPDATE is blocked by trigger even for the migrator), so
+        // the test inserts 5 rows directly, all sharing one identical occurred_at, to prove the
+        // composite (occurred_at, id) cursor neither skips nor repeats rows across pages.
+        await using Npgsql.NpgsqlTransaction insertTransaction = await migratorConnection.BeginTransactionAsync();
+        for (int index = 0; index < 5; index++)
+        {
+            await using Npgsql.NpgsqlCommand insertRow = new(
+                """
+                INSERT INTO platform.entitlement_changes
+                    (tenant_id, capability_key, change_type, actor_subject, reason, correlation_id, occurred_at)
+                VALUES
+                    (@tenant, @capability, 'test.cursor', 'integration-test', 'cursor pagination test', @correlation, @shared)
+                """,
+                migratorConnection,
+                insertTransaction);
+            insertRow.Parameters.AddWithValue("tenant", tenant.Id);
+            insertRow.Parameters.AddWithValue("capability", $"avila.test.cursor.{index}");
+            insertRow.Parameters.AddWithValue("correlation", correlationId);
+            insertRow.Parameters.AddWithValue("shared", sharedTimestamp);
+            await insertRow.ExecuteNonQueryAsync();
+        }
+
+        await insertTransaction.CommitAsync();
+
+        // Page 1: 2 rows of the 5 sharing the same timestamp.
+        using HttpResponseMessage pageOneResponse = await client.GetAsync(
+            $"/v1/admin/changes?correlationId={correlationId}&limit=2");
+        pageOneResponse.EnsureSuccessStatusCode();
+        List<JsonElement>? pageOne = await pageOneResponse.Content.ReadFromJsonAsync<List<JsonElement>>();
+        Assert.NotNull(pageOne);
+        Assert.Equal(2, pageOne.Count);
+
+        string lastOccurredAt = pageOne[^1].GetProperty("occurredAt").GetString()!;
+        string lastId = pageOne[^1].GetProperty("id").GetString()!;
+
+        // Page 2: cursor = (occurredAt, id) of the last row of page 1.
+        using HttpResponseMessage pageTwoResponse = await client.GetAsync(
+            $"/v1/admin/changes?correlationId={correlationId}&limit=2" +
+            $"&occurredBefore={Uri.EscapeDataString(lastOccurredAt)}&cursorId={lastId}");
+        pageTwoResponse.EnsureSuccessStatusCode();
+        List<JsonElement>? pageTwo = await pageTwoResponse.Content.ReadFromJsonAsync<List<JsonElement>>();
+        Assert.NotNull(pageTwo);
+        Assert.Equal(2, pageTwo.Count);
+
+        // Page 3: the remaining row.
+        string lastOccurredAtTwo = pageTwo[^1].GetProperty("occurredAt").GetString()!;
+        string lastIdTwo = pageTwo[^1].GetProperty("id").GetString()!;
+        using HttpResponseMessage pageThreeResponse = await client.GetAsync(
+            $"/v1/admin/changes?correlationId={correlationId}&limit=2" +
+            $"&occurredBefore={Uri.EscapeDataString(lastOccurredAtTwo)}&cursorId={lastIdTwo}");
+        pageThreeResponse.EnsureSuccessStatusCode();
+        List<JsonElement>? pageThree = await pageThreeResponse.Content.ReadFromJsonAsync<List<JsonElement>>();
+        Assert.NotNull(pageThree);
+        Assert.Single(pageThree);
+
+        // No row may appear twice across the three pages, and together they must cover all 5.
+        HashSet<string> seenIds = [];
+        foreach (List<JsonElement> page in new[] { pageOne, pageTwo, pageThree })
+        {
+            foreach (JsonElement change in page)
+            {
+                string changeId = change.GetProperty("id").GetString()!;
+                Assert.True(seenIds.Add(changeId), $"Row {changeId} appeared on two pages.");
+            }
+        }
+
+        Assert.Equal(5, seenIds.Count);
+    }
+
     private static async Task<AdminTenantFeaturesResponse> GetFeaturesAsync(HttpClient client, Guid tenantId)
     {
         AdminTenantFeaturesResponse? response = await client.GetFromJsonAsync<AdminTenantFeaturesResponse>(

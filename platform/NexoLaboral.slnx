@@ -3,8 +3,13 @@
   <Folder Name="/src/platform-api/">
     <Project Path="src/platform-api/NexoLaboral.Platform.Api.csproj" />
   </Folder>
+  <Folder Name="/sdk/">
+    <Project Path="sdk/dotnet/NexoLaboral.Entitlements.Client/NexoLaboral.Entitlements.Client.csproj" />
+  </Folder>
   <Folder Name="/tests/">
+    <Project Path="sdk/dotnet/NexoLaboral.Entitlements.Client.Tests/NexoLaboral.Entitlements.Client.Tests.csproj" />
     <Project Path="tests/NexoLaboral.Platform.Api.IntegrationTests/NexoLaboral.Platform.Api.IntegrationTests.csproj" />
     <Project Path="tests/NexoLaboral.Platform.Api.Tests/NexoLaboral.Platform.Api.Tests.csproj" />
   </Folder>
 </Solution>
+

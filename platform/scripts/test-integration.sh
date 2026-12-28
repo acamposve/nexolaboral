@@ -73,6 +73,7 @@ docker exec \
 export PLATFORM_TEST_READ_CONNECTION="Host=127.0.0.1;Port=$PORT;Database=$DB_NAME;Username=platform_app;Password=$APP_PASSWORD;Timeout=5;Command Timeout=5"
 export PLATFORM_TEST_ADMIN_CONNECTION="Host=127.0.0.1;Port=$PORT;Database=$DB_NAME;Username=platform_admin;Password=$ADMIN_PASSWORD;Timeout=5;Command Timeout=5"
 export PLATFORM_TEST_AUDIT_CONNECTION="Host=127.0.0.1;Port=$PORT;Database=$DB_NAME;Username=platform_auditor;Password=$AUDITOR_PASSWORD;Timeout=5;Command Timeout=5"
+export PLATFORM_TEST_MIGRATOR_CONNECTION="Host=127.0.0.1;Port=$PORT;Database=$DB_NAME;Username=platform_migrator;Password=$MIGRATOR_PASSWORD;Timeout=5;Command Timeout=5"
 export PLATFORM_TEST_OPERATOR_SECRET="$OPERATOR_SECRET"
 export PLATFORM_TEST_SERVICE_TOKEN_SECRET="$SERVICE_SECRET"
 

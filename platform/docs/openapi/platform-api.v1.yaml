@@ -799,10 +799,20 @@ paths:
         - name: occurredBefore
           in: query
           required: false
-          description: Límite superior exclusivo por occurred_at.
+          description: Límite superior exclusivo por occurred_at. Requerido junto a cursorId para paginar.
           schema:
             type: string
             format: date-time
+        - name: cursorId
+          in: query
+          required: false
+          description: >-
+            Id de la última fila de la página anterior. Junto con occurredBefore forma el cursor
+            compuesto (occurred_at, id) que hace la paginación determinista cuando varios eventos
+            comparten timestamp. Requiere occurredBefore.
+          schema:
+            type: string
+            format: uuid
         - name: limit
           in: query
           required: false
@@ -821,7 +831,7 @@ paths:
                 items:
                   $ref: "#/components/schemas/AdminAuditChangeDto"
         "400":
-          description: Límite inválido o ventana occurredAfter >= occurredBefore.
+          description: Límite inválido, ventana occurredAfter >= occurredBefore, o cursorId sin occurredBefore.
           content:
             application/problem+json:
               schema:

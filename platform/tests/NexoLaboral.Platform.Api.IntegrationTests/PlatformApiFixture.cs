@@ -28,6 +28,7 @@ public sealed class PlatformApiFixture : IDisposable
         this.ReadConnection = Environment.GetEnvironmentVariable("PLATFORM_TEST_READ_CONNECTION");
         this.AdminConnection = Environment.GetEnvironmentVariable("PLATFORM_TEST_ADMIN_CONNECTION");
         this.AuditConnection = Environment.GetEnvironmentVariable("PLATFORM_TEST_AUDIT_CONNECTION");
+        this.MigratorConnection = Environment.GetEnvironmentVariable("PLATFORM_TEST_MIGRATOR_CONNECTION");
         this.OperatorSecret = Environment.GetEnvironmentVariable("PLATFORM_TEST_OPERATOR_SECRET");
         this.ServiceSecret = Environment.GetEnvironmentVariable("PLATFORM_TEST_SERVICE_TOKEN_SECRET");
 
@@ -61,6 +62,8 @@ public sealed class PlatformApiFixture : IDisposable
     public string? AdminConnection { get; }
 
     public string? AuditConnection { get; }
+
+    public string? MigratorConnection { get; }
 
     public string? OperatorSecret { get; }
 
