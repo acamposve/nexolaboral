@@ -41,9 +41,9 @@ Resultados de la verificación de este PR (local, misma matriz que CI):
 4. **`AUDIT_HANDOFF.md` es un mapa, no la auditoría.** La revisión intensa con el auditor
    externo es un paso posterior; este PR sólo deja el mapa de archivos críticos y los
    invariantes a atacar. Los hallazgos se registrarán en su propio documento.
-5. **CI del PR #11 aún no corrido al momento de escribir este documento.** El estado 8/8
-   verificado corresponde a `main` (merge del PR #10). El run del PR #11 debe quedar en verde
-   antes del merge; se registra como pendiente del revisor.
+5. **CI del PR #11: 8/8 jobs success** (run #22 sobre dd89d66: build+unit, integration PG18,
+   migrations, dashboard, SDK .NET, SDK TS, Redocly, compose config). Queda pendiente sólo la
+   revisión y el merge manual por parte del propietario.
 6. **Heredado de F0.8:** `validate-env.sh` es guarda de proceso (no hook de compose); el test de
    filtros combinados usa datos sintéticos; el plan de Convenciones es contrato, no
    implementación.
