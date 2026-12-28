@@ -1,3 +1,12 @@
+# Edge wiring: Caddy is the only entry point and the only trusted proxy. It sets X-Forwarded-For
+# and X-Forwarded-Proto on every proxied request; the API only honors those headers when the
+# sending socket is listed in ForwardedHeaders:KnownProxies (PLATFORM_KNOWN_PROXIES in deploy/.env,
+# set to the platform-edge IP on the platform-edge network). A client cannot spoof its IP by
+# sending its own X-Forwarded-For: untrusted senders' headers are ignored by the API.
+#
+# trusted_proxies private_ranges documents that Caddy trusts the private-range addresses of the
+# compose networks in front of it (e.g. a future TLS terminator); it does NOT change what the API
+# trusts. Do not add public ranges here.
 {$PLATFORM_SITE_ADDRESS::80} {
 	encode zstd gzip
 

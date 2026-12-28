@@ -74,6 +74,11 @@ services:
       Platform__ServiceTokens__Secrets__bplaboral: ${BPLABORAL_SERVICE_TOKEN_SECRET:?set BPLABORAL_SERVICE_TOKEN_SECRET}
       Platform__ServiceTokens__Secrets__convenciones: ${CONVENCIONES_SERVICE_TOKEN_SECRET:?set CONVENCIONES_SERVICE_TOKEN_SECRET}
       DataProtection__KeyRingPath: /var/lib/nexolaboral-platform/keys
+      # Edge wiring: X-Forwarded-For/X-Forwarded-Proto are only honored when the sending socket is
+      # one of these trusted proxy IPs (the platform-edge container IP, resolvable with
+      # `docker inspect`). A client cannot spoof its IP by sending its own X-Forwarded-For.
+      # Never expose PLATFORM_TEST_MIGRATOR_CONNECTION here: the migrator role is test-only and
+      # must not exist in stage or production (see docs/DB_ROLES.md).
       ForwardedHeaders__KnownProxies: ${PLATFORM_KNOWN_PROXIES:-}
       PLATFORM_COMMIT: ${PLATFORM_COMMIT:-unknown}
     volumes:

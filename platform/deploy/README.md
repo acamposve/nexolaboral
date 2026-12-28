@@ -54,6 +54,22 @@ Las variables están documentadas en `.env.example`. Las importantes:
   pero agrupa a todos los clientes detrás del proxy. Un cliente NO puede falsear su IP enviando su
   propio `X-Forwarded-For`: sólo las IPs en `KnownProxies` son aceptadas como emisores del header.
 
+### Validación del pase de IP real (F0.5)
+
+El pase de IP real desde el proxy está cableado así: Caddy setea `X-Forwarded-For` y
+`X-Forwarded-Proto` en cada request proxied; la API procesa esos headers sólo si
+`ForwardedHeaders:KnownProxies` está configurado y el socket emisor está en la lista. Para
+validarlo en stage:
+
+1. Resolvé la IP de Caddy en la red `platform-edge`:
+   `docker inspect -f '{{range .NetworkSettings.Networks}}{{.IPAddress}} {{end}}' nexolaboral-stage-platform-edge-1`
+2. Poné esa IP en `PLATFORM_KNOWN_PROXIES` en `deploy/.env` y recreá `platform-api`.
+3. Verificá que un request con `X-Forwarded-For` falsificado desde Internet NO cambia la
+   partición: la API ignora headers de emisores que no están en `KnownProxies`.
+4. `PLATFORM_TEST_MIGRATOR_CONNECTION` es una variable de tests (CI/local), nunca del compose de
+   stage: el rol `platform_migrator` no debe existir como conexión de runtime en stage ni
+   producción (ver `docs/DB_ROLES.md`).
+
 Los secretos nunca se commitean. `deploy/.env` está ignorado por Git.
 
 ## Roles de base
