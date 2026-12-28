@@ -114,7 +114,10 @@ paths:
               schema:
                 $ref: "#/components/schemas/EvaluateEntitlementsResponse"
         "400":
-          description: Request inválido (lista vacía, demasiados keys o key vacío).
+          description: >-
+            Request inválido (lista vacía, demasiados keys o key vacío):
+            `invalid_capabilities`; o header de correlación presente pero inválido:
+            `invalid_correlation_id`.
           content:
             application/problem+json:
               schema:
@@ -122,13 +125,20 @@ paths:
         "401":
           description: "Token ausente o inválido. La respuesta de challenge del middleware es vacía y lleva `WWW-Authenticate: Bearer`."
         "403":
-          description: Tenant inexistente o app no mapeada al tenant.
+          description: >-
+            Token sin claims de tenant/app (`missing_token_claims`), tenant inexistente
+            (`tenant_not_found`) o app no mapeada al tenant (`tenant_app_not_mapped`).
           content:
             application/problem+json:
               schema:
                 $ref: "#/components/schemas/ProblemDetails"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
         "503":
-          description: Base no configurada, inaccesible o error de persistencia; no se concede nada.
+          description: >-
+            Base no configurada o fallo transitorio (`database_unavailable`); no se concede nada.
           content:
             application/problem+json:
               schema:
@@ -152,8 +162,12 @@ paths:
                   $ref: "#/components/schemas/CountryDto"
         "401":
           description: Token ausente o inválido.
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
         "503":
-          description: Base no disponible.
+          description: Base no disponible (`database_unavailable`).
   /v1/catalogs/countries/{countryId}/states:
     get:
       tags: [Catalogs]
@@ -181,13 +195,17 @@ paths:
         "401":
           description: Token ausente o inválido.
         "404":
-          description: El país no existe en el catálogo.
+          description: El país no existe en el catálogo (`catalog_country_not_found`).
           content:
             application/problem+json:
               schema:
                 $ref: "#/components/schemas/ProblemDetails"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
         "503":
-          description: Base no disponible.
+          description: Base no disponible (`database_unavailable`).
   /v1/catalogs/states/{stateId}/municipalities:
     get:
       tags: [Catalogs]
@@ -215,13 +233,17 @@ paths:
         "401":
           description: Token ausente o inválido.
         "404":
-          description: El estado no existe en el catálogo.
+          description: El estado no existe en el catálogo (`catalog_state_not_found`).
           content:
             application/problem+json:
               schema:
                 $ref: "#/components/schemas/ProblemDetails"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
         "503":
-          description: Base no disponible.
+          description: Base no disponible (`database_unavailable`).
   /v1/catalogs/currencies:
     get:
       tags: [Catalogs]
@@ -241,8 +263,12 @@ paths:
                   $ref: "#/components/schemas/CurrencyDto"
         "401":
           description: Token ausente o inválido.
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
         "503":
-          description: Base no disponible.
+          description: Base no disponible (`database_unavailable`).
   /v1/admin/apps:
     get:
       tags: [Admin]
@@ -262,9 +288,14 @@ paths:
         "401":
           description: Token ausente o inválido.
         "403":
-          description: Scope platform.admin requerido.
+          description: >-
+            Scope platform.admin requerido; en mutaciones, también `missing_operator_subject`.
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
         "503":
-          description: Base administrativa no disponible.
+          description: Base administrativa no disponible (`database_unavailable`).
   /v1/admin/kill-switches:
     get:
       tags: [Admin]
@@ -284,9 +315,14 @@ paths:
         "401":
           description: Token ausente o inválido.
         "403":
-          description: Scope platform.admin requerido.
+          description: >-
+            Scope platform.admin requerido; en mutaciones, también `missing_operator_subject`.
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
         "503":
-          description: Base administrativa no disponible.
+          description: Base administrativa no disponible (`database_unavailable`).
   /v1/admin/tenants:
     get:
       tags: [Admin]
@@ -306,9 +342,14 @@ paths:
         "401":
           description: Token ausente o inválido.
         "403":
-          description: Scope platform.admin requerido.
+          description: >-
+            Scope platform.admin requerido; en mutaciones, también `missing_operator_subject`.
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
         "503":
-          description: Base administrativa no disponible.
+          description: Base administrativa no disponible (`database_unavailable`).
     post:
       tags: [Admin]
       summary: Registrar un tenant
@@ -332,7 +373,16 @@ paths:
               schema:
                 $ref: "#/components/schemas/AdminTenantDto"
         "400":
-          description: Request inválido.
+          description: >-
+            Request inválido. Códigos estables: `invalid_correlation_id` (header de correlación
+            inválido), `idempotency_key_required` / `idempotency_key_invalid` (mutaciones), y
+            códigos de validación de cuerpo/ruta: `tenant_name_invalid`, `tenant_status_invalid`,
+            `tenant_app_ref_invalid`, `tenant_app_status_invalid`, `plan_code_invalid`,
+            `plan_name_invalid`, `plan_status_invalid`, `feature_key_invalid`, `app_key_invalid`,
+            `feature_name_invalid`, `feature_description_invalid`, `granted_required`,
+            `tenant_entitlement_status_invalid`, `tenant_entitlement_window_invalid`,
+            `tenant_flag_window_invalid`, `kill_switch_key_invalid`, `enabled_required`,
+            `reason_required`, `reason_invalid`.
           content:
             application/problem+json:
               schema:
@@ -340,7 +390,8 @@ paths:
         "401":
           description: Token ausente o inválido.
         "403":
-          description: Scope platform.admin requerido.
+          description: >-
+            Scope platform.admin requerido; en mutaciones, también `missing_operator_subject`.
         "404":
           description: Plan no encontrado.
           content:
@@ -348,13 +399,17 @@ paths:
               schema:
                 $ref: "#/components/schemas/ProblemDetails"
         "409":
-          description: Conflicto de unicidad.
+          description: Conflicto de unicidad (`unique_conflict`) o replay con body distinto (`idempotency_key_conflict`).
           content:
             application/problem+json:
               schema:
                 $ref: "#/components/schemas/ProblemDetails"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
         "503":
-          description: Base administrativa no disponible.
+          description: Base administrativa no disponible (`database_unavailable`).
   /v1/admin/tenants/{tenantId}:
     patch:
       tags: [Admin]
@@ -385,7 +440,16 @@ paths:
               schema:
                 $ref: "#/components/schemas/AdminTenantDto"
         "400":
-          description: Request inválido.
+          description: >-
+            Request inválido. Códigos estables: `invalid_correlation_id` (header de correlación
+            inválido), `idempotency_key_required` / `idempotency_key_invalid` (mutaciones), y
+            códigos de validación de cuerpo/ruta: `tenant_name_invalid`, `tenant_status_invalid`,
+            `tenant_app_ref_invalid`, `tenant_app_status_invalid`, `plan_code_invalid`,
+            `plan_name_invalid`, `plan_status_invalid`, `feature_key_invalid`, `app_key_invalid`,
+            `feature_name_invalid`, `feature_description_invalid`, `granted_required`,
+            `tenant_entitlement_status_invalid`, `tenant_entitlement_window_invalid`,
+            `tenant_flag_window_invalid`, `kill_switch_key_invalid`, `enabled_required`,
+            `reason_required`, `reason_invalid`.
           content:
             application/problem+json:
               schema:
@@ -393,15 +457,20 @@ paths:
         "401":
           description: Token ausente o inválido.
         "403":
-          description: Scope platform.admin requerido.
+          description: >-
+            Scope platform.admin requerido; en mutaciones, también `missing_operator_subject`.
         "404":
           description: Tenant o plan no encontrado.
           content:
             application/problem+json:
               schema:
                 $ref: "#/components/schemas/ProblemDetails"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
         "503":
-          description: Base administrativa no disponible.
+          description: Base administrativa no disponible (`database_unavailable`).
   /v1/admin/tenants/{tenantId}/apps/{appKey}:
     put:
       tags: [Admin]
@@ -437,7 +506,16 @@ paths:
               schema:
                 $ref: "#/components/schemas/AdminTenantAppDto"
         "400":
-          description: Request inválido.
+          description: >-
+            Request inválido. Códigos estables: `invalid_correlation_id` (header de correlación
+            inválido), `idempotency_key_required` / `idempotency_key_invalid` (mutaciones), y
+            códigos de validación de cuerpo/ruta: `tenant_name_invalid`, `tenant_status_invalid`,
+            `tenant_app_ref_invalid`, `tenant_app_status_invalid`, `plan_code_invalid`,
+            `plan_name_invalid`, `plan_status_invalid`, `feature_key_invalid`, `app_key_invalid`,
+            `feature_name_invalid`, `feature_description_invalid`, `granted_required`,
+            `tenant_entitlement_status_invalid`, `tenant_entitlement_window_invalid`,
+            `tenant_flag_window_invalid`, `kill_switch_key_invalid`, `enabled_required`,
+            `reason_required`, `reason_invalid`.
           content:
             application/problem+json:
               schema:
@@ -445,7 +523,8 @@ paths:
         "401":
           description: Token ausente o inválido.
         "403":
-          description: Scope platform.admin requerido.
+          description: >-
+            Scope platform.admin requerido; en mutaciones, también `missing_operator_subject`.
         "404":
           description: Tenant o app no encontrado.
           content:
@@ -453,13 +532,19 @@ paths:
               schema:
                 $ref: "#/components/schemas/ProblemDetails"
         "409":
-          description: El external_tenant_ref ya está usado por otro tenant de la app.
+          description: >-
+            El external_tenant_ref ya está usado por otro tenant de la app (`unique_conflict`) o
+            la Idempotency-Key se reutilizó con otro body (`idempotency_key_conflict`).
           content:
             application/problem+json:
               schema:
                 $ref: "#/components/schemas/ProblemDetails"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
         "503":
-          description: Base administrativa no disponible.
+          description: Base administrativa no disponible (`database_unavailable`).
   /v1/admin/plans:
     post:
       tags: [Admin]
@@ -484,7 +569,16 @@ paths:
               schema:
                 $ref: "#/components/schemas/AdminPlanDto"
         "400":
-          description: Request inválido.
+          description: >-
+            Request inválido. Códigos estables: `invalid_correlation_id` (header de correlación
+            inválido), `idempotency_key_required` / `idempotency_key_invalid` (mutaciones), y
+            códigos de validación de cuerpo/ruta: `tenant_name_invalid`, `tenant_status_invalid`,
+            `tenant_app_ref_invalid`, `tenant_app_status_invalid`, `plan_code_invalid`,
+            `plan_name_invalid`, `plan_status_invalid`, `feature_key_invalid`, `app_key_invalid`,
+            `feature_name_invalid`, `feature_description_invalid`, `granted_required`,
+            `tenant_entitlement_status_invalid`, `tenant_entitlement_window_invalid`,
+            `tenant_flag_window_invalid`, `kill_switch_key_invalid`, `enabled_required`,
+            `reason_required`, `reason_invalid`.
           content:
             application/problem+json:
               schema:
@@ -492,9 +586,14 @@ paths:
         "401":
           description: Token ausente o inválido.
         "403":
-          description: Scope platform.admin requerido.
+          description: >-
+            Scope platform.admin requerido; en mutaciones, también `missing_operator_subject`.
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
         "503":
-          description: Base administrativa no disponible.
+          description: Base administrativa no disponible (`database_unavailable`).
   /v1/admin/features:
     post:
       tags: [Admin]
@@ -519,7 +618,16 @@ paths:
               schema:
                 $ref: "#/components/schemas/AdminFeatureDefinitionDto"
         "400":
-          description: Request inválido.
+          description: >-
+            Request inválido. Códigos estables: `invalid_correlation_id` (header de correlación
+            inválido), `idempotency_key_required` / `idempotency_key_invalid` (mutaciones), y
+            códigos de validación de cuerpo/ruta: `tenant_name_invalid`, `tenant_status_invalid`,
+            `tenant_app_ref_invalid`, `tenant_app_status_invalid`, `plan_code_invalid`,
+            `plan_name_invalid`, `plan_status_invalid`, `feature_key_invalid`, `app_key_invalid`,
+            `feature_name_invalid`, `feature_description_invalid`, `granted_required`,
+            `tenant_entitlement_status_invalid`, `tenant_entitlement_window_invalid`,
+            `tenant_flag_window_invalid`, `kill_switch_key_invalid`, `enabled_required`,
+            `reason_required`, `reason_invalid`.
           content:
             application/problem+json:
               schema:
@@ -527,15 +635,20 @@ paths:
         "401":
           description: Token ausente o inválido.
         "403":
-          description: Scope platform.admin requerido.
+          description: >-
+            Scope platform.admin requerido; en mutaciones, también `missing_operator_subject`.
         "404":
           description: App no encontrada.
           content:
             application/problem+json:
               schema:
                 $ref: "#/components/schemas/ProblemDetails"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
         "503":
-          description: Base administrativa no disponible.
+          description: Base administrativa no disponible (`database_unavailable`).
   /v1/admin/plans/{planCode}/entitlements/{capabilityKey}:
     put:
       tags: [Admin]
@@ -570,7 +683,16 @@ paths:
               schema:
                 $ref: "#/components/schemas/AdminPlanEntitlementDto"
         "400":
-          description: Request inválido.
+          description: >-
+            Request inválido. Códigos estables: `invalid_correlation_id` (header de correlación
+            inválido), `idempotency_key_required` / `idempotency_key_invalid` (mutaciones), y
+            códigos de validación de cuerpo/ruta: `tenant_name_invalid`, `tenant_status_invalid`,
+            `tenant_app_ref_invalid`, `tenant_app_status_invalid`, `plan_code_invalid`,
+            `plan_name_invalid`, `plan_status_invalid`, `feature_key_invalid`, `app_key_invalid`,
+            `feature_name_invalid`, `feature_description_invalid`, `granted_required`,
+            `tenant_entitlement_status_invalid`, `tenant_entitlement_window_invalid`,
+            `tenant_flag_window_invalid`, `kill_switch_key_invalid`, `enabled_required`,
+            `reason_required`, `reason_invalid`.
           content:
             application/problem+json:
               schema:
@@ -578,15 +700,20 @@ paths:
         "401":
           description: Token ausente o inválido.
         "403":
-          description: Scope platform.admin requerido.
+          description: >-
+            Scope platform.admin requerido; en mutaciones, también `missing_operator_subject`.
         "404":
           description: Plan o feature no encontrado.
           content:
             application/problem+json:
               schema:
                 $ref: "#/components/schemas/ProblemDetails"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
         "503":
-          description: Base administrativa no disponible.
+          description: Base administrativa no disponible (`database_unavailable`).
   /v1/admin/tenants/{tenantId}/features:
     get:
       tags: [Admin]
@@ -611,15 +738,20 @@ paths:
         "401":
           description: Token ausente o inválido.
         "403":
-          description: Scope platform.admin requerido.
+          description: >-
+            Scope platform.admin requerido; en mutaciones, también `missing_operator_subject`.
         "404":
           description: Tenant no encontrado.
           content:
             application/problem+json:
               schema:
                 $ref: "#/components/schemas/ProblemDetails"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
         "503":
-          description: Base administrativa no disponible.
+          description: Base administrativa no disponible (`database_unavailable`).
   /v1/admin/tenants/{tenantId}/entitlements/{capabilityKey}:
     put:
       tags: [Admin]
@@ -655,7 +787,16 @@ paths:
               schema:
                 $ref: "#/components/schemas/AdminTenantEntitlementDto"
         "400":
-          description: Request inválido.
+          description: >-
+            Request inválido. Códigos estables: `invalid_correlation_id` (header de correlación
+            inválido), `idempotency_key_required` / `idempotency_key_invalid` (mutaciones), y
+            códigos de validación de cuerpo/ruta: `tenant_name_invalid`, `tenant_status_invalid`,
+            `tenant_app_ref_invalid`, `tenant_app_status_invalid`, `plan_code_invalid`,
+            `plan_name_invalid`, `plan_status_invalid`, `feature_key_invalid`, `app_key_invalid`,
+            `feature_name_invalid`, `feature_description_invalid`, `granted_required`,
+            `tenant_entitlement_status_invalid`, `tenant_entitlement_window_invalid`,
+            `tenant_flag_window_invalid`, `kill_switch_key_invalid`, `enabled_required`,
+            `reason_required`, `reason_invalid`.
           content:
             application/problem+json:
               schema:
@@ -663,15 +804,20 @@ paths:
         "401":
           description: Token ausente o inválido.
         "403":
-          description: Scope platform.admin requerido.
+          description: >-
+            Scope platform.admin requerido; en mutaciones, también `missing_operator_subject`.
         "404":
           description: Tenant o feature no encontrado.
           content:
             application/problem+json:
               schema:
                 $ref: "#/components/schemas/ProblemDetails"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
         "503":
-          description: Base administrativa no disponible.
+          description: Base administrativa no disponible (`database_unavailable`).
   /v1/admin/tenants/{tenantId}/flags/{featureKey}:
     put:
       tags: [Admin]
@@ -707,7 +853,16 @@ paths:
               schema:
                 $ref: "#/components/schemas/AdminTenantFeatureFlagDto"
         "400":
-          description: Request inválido.
+          description: >-
+            Request inválido. Códigos estables: `invalid_correlation_id` (header de correlación
+            inválido), `idempotency_key_required` / `idempotency_key_invalid` (mutaciones), y
+            códigos de validación de cuerpo/ruta: `tenant_name_invalid`, `tenant_status_invalid`,
+            `tenant_app_ref_invalid`, `tenant_app_status_invalid`, `plan_code_invalid`,
+            `plan_name_invalid`, `plan_status_invalid`, `feature_key_invalid`, `app_key_invalid`,
+            `feature_name_invalid`, `feature_description_invalid`, `granted_required`,
+            `tenant_entitlement_status_invalid`, `tenant_entitlement_window_invalid`,
+            `tenant_flag_window_invalid`, `kill_switch_key_invalid`, `enabled_required`,
+            `reason_required`, `reason_invalid`.
           content:
             application/problem+json:
               schema:
@@ -715,15 +870,20 @@ paths:
         "401":
           description: Token ausente o inválido.
         "403":
-          description: Scope platform.admin requerido.
+          description: >-
+            Scope platform.admin requerido; en mutaciones, también `missing_operator_subject`.
         "404":
           description: Tenant o feature no encontrado.
           content:
             application/problem+json:
               schema:
                 $ref: "#/components/schemas/ProblemDetails"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
         "503":
-          description: Base administrativa no disponible.
+          description: Base administrativa no disponible (`database_unavailable`).
   /v1/admin/kill-switches/{key}:
     put:
       tags: [Admin]
@@ -754,7 +914,16 @@ paths:
               schema:
                 $ref: "#/components/schemas/AdminKillSwitchDto"
         "400":
-          description: Request inválido.
+          description: >-
+            Request inválido. Códigos estables: `invalid_correlation_id` (header de correlación
+            inválido), `idempotency_key_required` / `idempotency_key_invalid` (mutaciones), y
+            códigos de validación de cuerpo/ruta: `tenant_name_invalid`, `tenant_status_invalid`,
+            `tenant_app_ref_invalid`, `tenant_app_status_invalid`, `plan_code_invalid`,
+            `plan_name_invalid`, `plan_status_invalid`, `feature_key_invalid`, `app_key_invalid`,
+            `feature_name_invalid`, `feature_description_invalid`, `granted_required`,
+            `tenant_entitlement_status_invalid`, `tenant_entitlement_window_invalid`,
+            `tenant_flag_window_invalid`, `kill_switch_key_invalid`, `enabled_required`,
+            `reason_required`, `reason_invalid`.
           content:
             application/problem+json:
               schema:
@@ -762,9 +931,14 @@ paths:
         "401":
           description: Token ausente o inválido.
         "403":
-          description: Scope platform.admin requerido.
+          description: >-
+            Scope platform.admin requerido; en mutaciones, también `missing_operator_subject`.
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
         "503":
-          description: Base administrativa no disponible.
+          description: Base administrativa no disponible (`database_unavailable`).
   /v1/admin/changes:
     get:
       tags: [Audit]
@@ -876,9 +1050,58 @@ paths:
           description: Token ausente o inválido.
         "403":
           description: Scope platform.audit.read requerido.
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
         "503":
-          description: Base de auditoría no disponible.
+          description: Base de auditoría no disponible (`database_unavailable`).
 components:
+  responses:
+    RateLimited:
+      description: >-
+        Límite de tasa excedido para la partición del actor/IP. La respuesta incluye
+        `Retry-After` y el `X-Correlation-ID` efectivo. El límite de fallos 401 se particiona por
+        IP remota; no hay reintento automático en los SDKs.
+      headers:
+        Retry-After:
+          description: Segundos sugeridos antes de reintentar.
+          schema:
+            type: integer
+            minimum: 0
+        X-Correlation-ID:
+          description: Correlación efectiva de la request.
+          schema:
+            type: string
+      content:
+        application/problem+json:
+          schema:
+            $ref: "#/components/schemas/ProblemDetails"
+          examples:
+            rate_limited:
+              value:
+                type: "urn:nexolaboral:problem:rate_limited"
+                title: Too many requests
+                status: 429
+                detail: "The rate limit for this actor and origin was exceeded."
+                code: rate_limited
+    InternalServerError:
+      description: >-
+        Error interno no transitorio. Incluye fallos de base que no son de disponibilidad
+        (por ejemplo SQLSTATE 42501 por un grant ausente); no se reportan como 503 y no son
+        reintentables. El detalle no expone trazas ni datos de la base.
+      content:
+        application/problem+json:
+          schema:
+            $ref: "#/components/schemas/ProblemDetails"
+          examples:
+            internal_error:
+              value:
+                type: "urn:nexolaboral:problem:internal_error"
+                title: Internal server error
+                status: 500
+                detail: "The request could not be processed."
+                code: internal_error
   securitySchemes:
     serviceToken:
       type: http
@@ -986,7 +1209,7 @@ components:
     EntitlementDecision:
       type: object
       additionalProperties: false
-      required: [capabilityKey, allowed, reason]
+      required: [capabilityKey, allowed, reason, source]
       properties:
         capabilityKey:
           type: string
@@ -1003,8 +1226,24 @@ components:
             - tenant_entitlement_missing
             - tenant_entitlement_inactive
             - feature_definition_missing
+            - feature_app_mismatch
             - feature_disabled
             - evaluation_fact_missing
+        source:
+          type: string
+          description: >-
+            Fuente estable de la decisión. `kill_switch` indica que el resultado no debe
+            cachearse en los SDKs; `feature_definition` cubre definición ausente y mismatch de app.
+          enum:
+            - effective
+            - kill_switch
+            - tenant_status
+            - plan
+            - plan_entitlement
+            - tenant_entitlement
+            - feature_definition
+            - feature_flag
+            - evaluation
     EvaluateEntitlementsResponse:
       type: object
       additionalProperties: false
@@ -1038,10 +1277,56 @@ components:
         detail:
           type: string
         code:
-          type: string
-          description: Código estable de la plataforma; también aparece como extensión.
+          $ref: "#/components/schemas/ErrorCode"
         instance:
           type: string
+    ErrorCode:
+      type: string
+      description: Código estable de la plataforma; también aparece como extensión `code`.
+      enum:
+        - internal_error
+        - rate_limited
+        - invalid_correlation_id
+        - invalid_capabilities
+        - missing_token_claims
+        - tenant_not_found
+        - tenant_app_not_mapped
+        - database_unavailable
+        - catalog_country_not_found
+        - catalog_state_not_found
+        - idempotency_key_required
+        - idempotency_key_invalid
+        - idempotency_key_conflict
+        - missing_operator_subject
+        - invalid_audit_filter
+        - invalid_audit_window
+        - invalid_audit_cursor
+        - invalid_limit
+        - tenant_name_invalid
+        - tenant_status_invalid
+        - tenant_app_ref_invalid
+        - tenant_app_status_invalid
+        - plan_code_invalid
+        - plan_name_invalid
+        - plan_status_invalid
+        - feature_key_invalid
+        - app_key_invalid
+        - feature_name_invalid
+        - feature_description_invalid
+        - granted_required
+        - tenant_entitlement_status_invalid
+        - tenant_entitlement_window_invalid
+        - tenant_flag_window_invalid
+        - kill_switch_key_invalid
+        - enabled_required
+        - reason_required
+        - reason_invalid
+        - plan_not_found
+        - app_not_found
+        - feature_not_found
+        - unique_conflict
+        - invalid_reference
+        - invalid_value
     CountryDto:
       type: object
       additionalProperties: false

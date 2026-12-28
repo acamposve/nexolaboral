@@ -7,6 +7,13 @@
 # trusted_proxies private_ranges documents that Caddy trusts the private-range addresses of the
 # compose networks in front of it (e.g. a future TLS terminator); it does NOT change what the API
 # trusts. Do not add public ranges here.
+#
+# /v1/admin* is additionally restricted at the edge by source IP. Caddy matches the real client
+# IP (not a client-supplied X-Forwarded-For) against PLATFORM_ADMIN_ALLOWED_IPS. The default is
+# loopback only: an operator must explicitly add their admin egress IPs to reach the admin API
+# from the Internet. An empty list denies every admin request (fail-closed); an invalid entry makes
+# Caddy reject the configuration at load time. The API still enforces operator-token scopes on top
+# of this.
 {$PLATFORM_SITE_ADDRESS::80} {
 	encode zstd gzip
 
@@ -22,6 +29,17 @@
 
 	handle_path /dashboard/* {
 		reverse_proxy platform-dashboard:8080 {
+			header_down -Server
+		}
+	}
+
+	@admin path /v1/admin*
+	handle @admin {
+		@admin_denied {
+			not remote_ip {$PLATFORM_ADMIN_ALLOWED_IPS:127.0.0.1 ::1}
+		}
+		respond @admin_denied 403
+		reverse_proxy platform-api:8080 {
 			header_down -Server
 		}
 	}

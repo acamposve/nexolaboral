@@ -121,6 +121,9 @@ services:
     image: caddy:2.8.4-alpine
     environment:
       PLATFORM_SITE_ADDRESS: ${PLATFORM_SITE_ADDRESS:-:80}
+      # Fail-closed edge allowlist for /v1/admin* (space-separated IPs). Default: loopback only;
+      # set the operator egress IP(s) to use the admin API/dashboard from outside the host.
+      PLATFORM_ADMIN_ALLOWED_IPS: ${PLATFORM_ADMIN_ALLOWED_IPS:-127.0.0.1 ::1}
     ports:
       - "80:80"
       - "443:443"

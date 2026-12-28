@@ -22,6 +22,22 @@ function makeClient(fetchMock: FetchMock, overrides: Record<string, unknown> = {
   });
 }
 
+function serviceTokenFor(tenantId: string, appKey = "avila"): string {
+  const payload = btoa(
+    JSON.stringify({
+      app: appKey,
+      tid: tenantId,
+      iat: 0,
+      exp: 9_999_999_999,
+      jti: Math.random().toString(36).slice(2),
+    }),
+  )
+    .replace(/\+/g, "-")
+    .replace(/\//g, "_")
+    .replace(/=+$/g, "");
+  return `v1.${payload}.signature`;
+}
+
 describe("EntitlementsClient", () => {
   let fetchMock: FetchMock;
 
@@ -134,6 +150,103 @@ describe("EntitlementsClient", () => {
     const killed = await client.evaluate("avila.sales.invoice.issue");
     expect(killed.allowed).toBe(false);
     expect(killed.source).toBe("kill_switch");
+
+    const recovered = await client.evaluate("avila.sales.invoice.issue");
+    expect(recovered.allowed).toBe(true);
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+
+  it("scopes the cache by app and tenant from the current service token", async () => {
+    let currentToken = serviceTokenFor("tenant-a", "avila");
+    const client = makeClient(fetchMock, { serviceToken: () => currentToken });
+    fetchMock
+      .mockResolvedValueOnce(
+        okResponse({
+          decisions: [
+            { capabilityKey: "avila.sales.invoice.issue", allowed: true, source: "effective" },
+          ],
+        }),
+      )
+      .mockResolvedValueOnce(
+        okResponse({
+          decisions: [
+            {
+              capabilityKey: "avila.sales.invoice.issue",
+              allowed: false,
+              reason: "plan_entitlement_missing",
+              source: "plan_entitlement",
+            },
+          ],
+        }),
+      );
+
+    const first = await client.evaluate("avila.sales.invoice.issue");
+    currentToken = serviceTokenFor("tenant-b", "avila");
+    const second = await client.evaluate("avila.sales.invoice.issue");
+
+    expect(first.allowed).toBe(true);
+    expect(second.allowed).toBe(false);
+    expect(second.source).toBe("plan_entitlement");
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+
+  it("does not share the cache between apps", async () => {
+    let currentToken = serviceTokenFor("tenant-a", "avila");
+    const client = makeClient(fetchMock, { serviceToken: () => currentToken });
+    fetchMock
+      .mockResolvedValueOnce(
+        okResponse({
+          decisions: [
+            { capabilityKey: "shared.capability", allowed: true, source: "effective" },
+          ],
+        }),
+      )
+      .mockResolvedValueOnce(
+        okResponse({
+          decisions: [
+            {
+              capabilityKey: "shared.capability",
+              allowed: false,
+              reason: "feature_app_mismatch",
+              source: "feature_definition",
+            },
+          ],
+        }),
+      );
+
+    const first = await client.evaluate("shared.capability");
+    currentToken = serviceTokenFor("tenant-a", "bplaboral");
+    const second = await client.evaluate("shared.capability");
+
+    expect(first.allowed).toBe(true);
+    expect(second.allowed).toBe(false);
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+
+  it("does not cache a kill switch response even when only reason is present", async () => {
+    const client = makeClient(fetchMock);
+    fetchMock.mockResolvedValueOnce(
+      okResponse({
+        decisions: [
+          {
+            capabilityKey: "avila.sales.invoice.issue",
+            allowed: false,
+            reason: "kill_switch_active",
+          },
+        ],
+      }),
+    );
+    fetchMock.mockResolvedValueOnce(
+      okResponse({
+        decisions: [
+          { capabilityKey: "avila.sales.invoice.issue", allowed: true, source: "effective" },
+        ],
+      }),
+    );
+
+    const killed = await client.evaluate("avila.sales.invoice.issue");
+    expect(killed.allowed).toBe(false);
+    expect(killed.source).toBe("effective"); // absent source defaults, but reason still marks it
 
     const recovered = await client.evaluate("avila.sales.invoice.issue");
     expect(recovered.allowed).toBe(true);

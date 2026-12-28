@@ -4,8 +4,6 @@ using System.Text;
 using System.Text.Json;
 using System.Text.RegularExpressions;
 
-using Npgsql;
-
 using NexoLaboral.Platform.Api.Infrastructure;
 using NexoLaboral.Platform.Api.Security;
 
@@ -121,13 +119,10 @@ internal static class AdminEndpointHelpers
                 exception.Detail,
                 exception.Code);
         }
-        catch (Exception exception) when (
-            exception is PlatformDatabaseUnavailableException
-                or NpgsqlException
-                or TimeoutException)
+        catch (Exception exception) when (DatabaseFailures.IsTransient(exception))
         {
             logger.LogError(
-                "Administrative operation failed: {ExceptionType}",
+                "Transient administrative database failure: {ExceptionType}",
                 exception.GetType().Name);
 
             return ApiProblems.Create(
@@ -135,6 +130,19 @@ internal static class AdminEndpointHelpers
                 "Service unavailable",
                 "The administrative database path is temporarily unavailable.",
                 "database_unavailable");
+        }
+        catch (Exception exception) when (DatabaseFailures.IsNonTransient(exception))
+        {
+            logger.LogError(
+                "Non-transient administrative database failure: {ExceptionType} SQLSTATE {SqlState}",
+                exception.GetType().Name,
+                DatabaseFailures.SqlState(exception));
+
+            return ApiProblems.Create(
+                StatusCodes.Status500InternalServerError,
+                "Internal server error",
+                "The request could not be processed.",
+                "internal_error");
         }
     }
 }

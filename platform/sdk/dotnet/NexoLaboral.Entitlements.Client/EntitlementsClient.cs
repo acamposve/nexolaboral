@@ -113,9 +113,12 @@ public sealed class EntitlementsClient : IDisposable
         string? correlationId = null,
         CancellationToken cancellationToken = default)
     {
+        string token = this.serviceToken();
+        string cacheKey = CacheKeyFor(token, capabilityKey);
+
         lock (this.cacheLock)
         {
-            if (this.cache.TryGetValue(capabilityKey, out (EntitlementDecision Decision, DateTimeOffset ExpiresAt) cached)
+            if (this.cache.TryGetValue(cacheKey, out (EntitlementDecision Decision, DateTimeOffset ExpiresAt) cached)
                 && cached.ExpiresAt > this.clock.UtcNow)
             {
                 return cached.Decision;
@@ -123,7 +126,7 @@ public sealed class EntitlementsClient : IDisposable
 
             if (cached.Decision is not null)
             {
-                this.cache.Remove(capabilityKey);
+                this.cache.Remove(cacheKey);
             }
         }
 
@@ -133,7 +136,7 @@ public sealed class EntitlementsClient : IDisposable
             request.Headers.Accept.ParseAdd("application/json");
             request.Headers.Authorization = new System.Net.Http.Headers.AuthenticationHeaderValue(
                 "Bearer",
-                this.serviceToken());
+                token);
             request.Headers.TryAddWithoutValidation(
                 "X-Correlation-ID",
                 correlationId ?? this.NewCorrelationId());
@@ -162,12 +165,13 @@ public sealed class EntitlementsClient : IDisposable
                 decision.Reason ?? string.Empty,
                 decision.Source ?? "effective");
 
-            // Kill switch decisions must propagate immediately: never cache them.
-            if (!string.Equals(result.Source, "kill_switch", StringComparison.Ordinal))
+            // Kill switch decisions must propagate immediately: never cache them. The API sends
+            // source "kill_switch" and reason "kill_switch_active"; either marker is enough.
+            if (!IsKillSwitch(result))
             {
                 lock (this.cacheLock)
                 {
-                    this.cache[capabilityKey] = (result, this.clock.UtcNow + this.cacheTtl);
+                    this.cache[cacheKey] = (result, this.clock.UtcNow + this.cacheTtl);
                 }
             }
 
@@ -199,6 +203,47 @@ public sealed class EntitlementsClient : IDisposable
     public void OverrideClock(IEntitlementsClock? clockOverride)
     {
         this.clock = clockOverride ?? SystemEntitlementsClock.Instance;
+    }
+
+    private static bool IsKillSwitch(EntitlementDecision decision) =>
+        string.Equals(decision.Source, "kill_switch", StringComparison.Ordinal)
+        || string.Equals(decision.Reason, "kill_switch_active", StringComparison.Ordinal);
+
+    private static string CacheKeyFor(string token, string capabilityKey) =>
+        $"{CacheScopeForToken(token)}\u001f{capabilityKey}";
+
+    private static string CacheScopeForToken(string token)
+    {
+        string[] parts = token.Split('.');
+        if (parts.Length == 3 && string.Equals(parts[0], "v1", StringComparison.Ordinal))
+        {
+            try
+            {
+                string base64 = parts[1].Replace('-', '+').Replace('_', '/');
+                int padding = (4 - (base64.Length % 4)) % 4;
+                byte[] payload = Convert.FromBase64String(base64.PadRight(base64.Length + padding, '='));
+                using JsonDocument document = JsonDocument.Parse(payload);
+                if (document.RootElement.TryGetProperty("app", out JsonElement app)
+                    && app.ValueKind == JsonValueKind.String
+                    && document.RootElement.TryGetProperty("tid", out JsonElement tenant)
+                    && tenant.ValueKind == JsonValueKind.String)
+                {
+                    string? appValue = app.GetString();
+                    string? tenantValue = tenant.GetString();
+                    if (!string.IsNullOrWhiteSpace(appValue) && !string.IsNullOrWhiteSpace(tenantValue))
+                    {
+                        return $"{appValue}\u0000{tenantValue}";
+                    }
+                }
+            }
+            catch (Exception exception) when (
+                exception is FormatException or JsonException or ArgumentException)
+            {
+                // Unreadable payload: fall through to a token-scoped cache key.
+            }
+        }
+
+        return $"token:{token}";
     }
 
     private static HttpClient CreateHttpClient(EntitlementsClientOptions options)

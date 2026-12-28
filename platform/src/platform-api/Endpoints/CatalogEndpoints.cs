@@ -1,5 +1,3 @@
-using Npgsql;
-
 using NexoLaboral.Platform.Api.Contracts;
 using NexoLaboral.Platform.Api.Infrastructure;
 
@@ -42,9 +40,13 @@ public static class CatalogEndpoints
             IReadOnlyList<CountryDto> countries = await store.ListCountriesAsync(cancellationToken);
             return Results.Ok(countries);
         }
-        catch (Exception exception) when (IsDatabaseFailure(exception))
+        catch (Exception exception) when (DatabaseFailures.IsTransient(exception))
         {
             return DatabaseFailure(logger, exception);
+        }
+        catch (Exception exception) when (DatabaseFailures.IsNonTransient(exception))
+        {
+            return NonTransientDatabaseFailure(logger, exception);
         }
     }
 
@@ -65,9 +67,13 @@ public static class CatalogEndpoints
                     "catalog_country_not_found")
                 : Results.Ok(states);
         }
-        catch (Exception exception) when (IsDatabaseFailure(exception))
+        catch (Exception exception) when (DatabaseFailures.IsTransient(exception))
         {
             return DatabaseFailure(logger, exception);
+        }
+        catch (Exception exception) when (DatabaseFailures.IsNonTransient(exception))
+        {
+            return NonTransientDatabaseFailure(logger, exception);
         }
     }
 
@@ -89,9 +95,13 @@ public static class CatalogEndpoints
                     "catalog_state_not_found")
                 : Results.Ok(municipalities);
         }
-        catch (Exception exception) when (IsDatabaseFailure(exception))
+        catch (Exception exception) when (DatabaseFailures.IsTransient(exception))
         {
             return DatabaseFailure(logger, exception);
+        }
+        catch (Exception exception) when (DatabaseFailures.IsNonTransient(exception))
+        {
+            return NonTransientDatabaseFailure(logger, exception);
         }
     }
 
@@ -105,21 +115,20 @@ public static class CatalogEndpoints
             IReadOnlyList<CurrencyDto> currencies = await store.ListCurrenciesAsync(cancellationToken);
             return Results.Ok(currencies);
         }
-        catch (Exception exception) when (IsDatabaseFailure(exception))
+        catch (Exception exception) when (DatabaseFailures.IsTransient(exception))
         {
             return DatabaseFailure(logger, exception);
         }
+        catch (Exception exception) when (DatabaseFailures.IsNonTransient(exception))
+        {
+            return NonTransientDatabaseFailure(logger, exception);
+        }
     }
-
-    private static bool IsDatabaseFailure(Exception exception) =>
-        exception is PlatformDatabaseUnavailableException
-            or NpgsqlException
-            or TimeoutException;
 
     private static IResult DatabaseFailure(ILogger logger, Exception exception)
     {
         logger.LogError(
-            "Reference catalog read failed: {ExceptionType}",
+            "Transient reference catalog read failure: {ExceptionType}",
             exception.GetType().Name);
 
         return ApiProblems.Create(
@@ -127,5 +136,19 @@ public static class CatalogEndpoints
             "Service unavailable",
             "The reference catalog is temporarily unavailable.",
             "database_unavailable");
+    }
+
+    private static IResult NonTransientDatabaseFailure(ILogger logger, Exception exception)
+    {
+        logger.LogError(
+            "Non-transient reference catalog read failure: {ExceptionType} SQLSTATE {SqlState}",
+            exception.GetType().Name,
+            DatabaseFailures.SqlState(exception));
+
+        return ApiProblems.Create(
+            StatusCodes.Status500InternalServerError,
+            "Internal server error",
+            "The request could not be processed.",
+            "internal_error");
     }
 }

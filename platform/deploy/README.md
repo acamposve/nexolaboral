@@ -29,7 +29,7 @@ de F0.2 está en `docs/F0_2_RISKS_AND_LIMITATIONS.md`.
 | `platform-migrator` | No | `platform-internal` | Perfil `tools`; one-shot; `scripts/migrate.sh` |
 | `platform-api` | No; `expose 8080` | `platform-internal`, `platform-edge` | Tres data sources (app/admin/audit); key ring en volumen `platform-api-keys` |
 | `platform-dashboard` | No; `expose 8080` | `platform-edge` | Imagen Node build + nginx unprivileged; SPA bajo `/dashboard/`; edita mapeos, toggles y consulta auditoría |
-| `platform-edge` | `80`/`443` | `platform-edge` | Caddy; TLS automático si `PLATFORM_SITE_ADDRESS` es un host; enruta `/dashboard/*` al dashboard y el resto al API |
+| `platform-edge` | `80`/`443` | `platform-edge` | Caddy; TLS automático si `PLATFORM_SITE_ADDRESS` es un host; enruta `/dashboard/*` al dashboard, restringe `/v1/admin*` por `remote_ip` (`PLATFORM_ADMIN_ALLOWED_IPS`) y el resto al API |
 
 Sólo Caddy se publica. PostgreSQL no tiene puerto publicado y el API no se alcanza desde Internet
 sin pasar por el borde. El dashboard no tiene acceso a la base.
@@ -46,6 +46,11 @@ Las variables están documentadas en `.env.example`. Las importantes:
 - `AVILA_SERVICE_TOKEN_SECRET`, `BPLABORAL_SERVICE_TOKEN_SECRET`,
   `CONVENCIONES_SERVICE_TOKEN_SECRET`: secretos de los service tokens `v1.*` de las apps.
 - `PLATFORM_SITE_ADDRESS`: `:80` para HTTP local; un host real para TLS automático de Caddy.
+- `PLATFORM_ADMIN_ALLOWED_IPS`: IPs de cliente (separadas por espacio) que Caddy acepta para
+  `/v1/admin*`. Default `127.0.0.1 ::1` (sólo loopback). Agregar la IP de egreso del operador para
+  usar el API administrativo o el dashboard desde fuera del host. Caddy usa el IP real de la
+  conexión, no `X-Forwarded-For`; una lista vacía deniega todo `/v1/admin*` (fail-closed) y una
+  entrada inválida impide que Caddy cargue la configuración.
 - `PLATFORM_COMMIT`: commit expuesto por `/version`.
 - `PLATFORM_KNOWN_PROXIES`: IPs (separadas por coma) de los proxies de confianza para
   `X-Forwarded-For`. En stage, la IP del contenedor `platform-caddy` en la red `platform-edge`

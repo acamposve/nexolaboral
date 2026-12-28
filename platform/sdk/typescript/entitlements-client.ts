@@ -2,9 +2,12 @@
  * NexoLaboral Platform — Entitlements client (reference implementation, F0.3).
  *
  * Contract rules implemented here (docs/SDK_INTEGRATION_CONTRACT.md):
- *  - Cache TTL <= 60s per (app, tenant, capability).
+ *  - Cache TTL <= 60s per (app, tenant, capability); the app and tenant scope is read from the
+ *    current service token payload (unverified only for local cache scoping; the API verifies
+ *    the signature) so two tenants sharing a client never share cached decisions.
  *  - Fail-closed: network error, timeout, 5xx or malformed body => denied, never cached.
- *  - Kill switch: an active kill switch is never cached (it must propagate immediately).
+ *  - Kill switch: an active kill switch is never cached (it must propagate immediately). The API
+ *    sends source "kill_switch" and reason "kill_switch_active"; either marker prevents caching.
  *
  * No dependencies: uses fetch (Node 18+, all modern browsers).
  */
@@ -42,6 +45,39 @@ const MAX_CACHE_TTL_MS = 60_000;
 const DEFAULT_CACHE_TTL_MS = 30_000;
 const DEFAULT_TIMEOUT_MS = 5_000;
 
+function isKillSwitch(decision: EntitlementDecision): boolean {
+  return decision.source === "kill_switch" || decision.reason === "kill_switch_active";
+}
+
+/**
+ * Extracts the (app, tenant) scope from a v1 service token without verifying its signature. The
+ * value is used ONLY to partition the local cache; the API still authenticates the token. If the
+ * payload cannot be read, the token string itself is used as the scope, so different credentials
+ * can never share an entry.
+ */
+function cacheScopeForToken(token: string): string {
+  const parts = token.split(".");
+  if (parts.length === 3 && parts[0] === "v1") {
+    try {
+      const base64 = parts[1].replace(/-/g, "+").replace(/_/g, "/");
+      const padded = base64 + "=".repeat((4 - (base64.length % 4)) % 4);
+      const payload = JSON.parse(atob(padded)) as { app?: unknown; tid?: unknown };
+      if (
+        typeof payload.app === "string" &&
+        payload.app.length > 0 &&
+        typeof payload.tid === "string" &&
+        payload.tid.length > 0
+      ) {
+        return `${payload.app}\u0000${payload.tid}`;
+      }
+    } catch {
+      // Fall through to the token-scoped cache key below.
+    }
+  }
+
+  return `token:${token}`;
+}
+
 export class EntitlementsClient {
   private readonly baseUrl: string;
   private readonly serviceToken: () => string;
@@ -74,18 +110,20 @@ export class EntitlementsClient {
    * source "fail_closed" (contract rule: deny by default).
    */
   async evaluate(capabilityKey: string, options: EvaluateOptions = {}): Promise<EntitlementDecision> {
-    const cached = this.cache.get(capabilityKey);
+    const token = this.serviceToken();
+    const cacheKey = `${cacheScopeForToken(token)}\u0000${capabilityKey}`;
+    const cached = this.cache.get(cacheKey);
     const now = Date.now();
     if (cached && cached.expiresAt > now) {
       return cached.decision;
     }
 
     if (cached && cached.expiresAt <= now) {
-      this.cache.delete(capabilityKey);
+      this.cache.delete(cacheKey);
     }
 
     try {
-      const response = await this.request([capabilityKey], options.correlationId);
+      const response = await this.request(token, [capabilityKey], options.correlationId);
       if (!response.ok) {
         // 401/403/429/5xx: fail closed, do not cache.
         return this.denied(capabilityKey, "fail_closed");
@@ -116,8 +154,8 @@ export class EntitlementsClient {
       };
 
       // Kill switch decisions must propagate immediately: never cache them.
-      if (result.source !== "kill_switch") {
-        this.cache.set(capabilityKey, {
+      if (!isKillSwitch(result)) {
+        this.cache.set(cacheKey, {
           decision: result,
           expiresAt: Date.now() + this.cacheTtlMs,
         });
@@ -145,6 +183,7 @@ export class EntitlementsClient {
   }
 
   private async request(
+    token: string,
     capabilities: string[],
     correlationId?: string,
   ): Promise<Response> {
@@ -158,7 +197,7 @@ export class EntitlementsClient {
         headers: {
           Accept: "application/json",
           "Content-Type": "application/json",
-          Authorization: `Bearer ${this.serviceToken()}`,
+          Authorization: `Bearer ${token}`,
           "X-Correlation-ID": correlation,
         },
         body: JSON.stringify({ capabilities }),

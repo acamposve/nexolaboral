@@ -126,6 +126,31 @@ public sealed class EntitlementEvaluatorTests
 
         Assert.False(decision.Allowed);
         Assert.Equal(DecisionReasons.FeatureDefinitionMissing, decision.Reason);
+        Assert.Equal(DecisionSources.FeatureDefinition, decision.Source);
+    }
+
+    [Fact]
+    public void Denies_when_feature_belongs_to_another_app()
+    {
+        EntitlementDecision decision = Evaluate(
+            CreateTenantContext("active", "business"),
+            Facts("bplaboral.cross.app", featureDefined: false, featureAppMismatch: true));
+
+        Assert.False(decision.Allowed);
+        Assert.Equal(DecisionReasons.FeatureAppMismatch, decision.Reason);
+        Assert.Equal(DecisionSources.FeatureDefinition, decision.Source);
+    }
+
+    [Fact]
+    public void Kill_switch_decision_uses_the_sdk_stable_source()
+    {
+        EntitlementDecision decision = Evaluate(
+            CreateTenantContext("active", "business"),
+            Facts("avila.sales.invoice.issue", killSwitch: true));
+
+        Assert.False(decision.Allowed);
+        Assert.Equal(DecisionReasons.KillSwitchActive, decision.Reason);
+        Assert.Equal(DecisionSources.KillSwitch, decision.Source);
     }
 
     [Fact]
@@ -213,7 +238,8 @@ public sealed class EntitlementEvaluatorTests
         bool? tenantFlagEnabled = null,
         DateTimeOffset? tenantFlagEffectiveFrom = null,
         DateTimeOffset? tenantFlagExpiresAt = null,
-        bool killSwitch = false) =>
+        bool killSwitch = false,
+        bool featureAppMismatch = false) =>
         new(
             CapabilityKey: capabilityKey,
             FeatureDefined: featureDefined,
@@ -225,7 +251,8 @@ public sealed class EntitlementEvaluatorTests
             TenantFeatureFlagEnabled: tenantFlagEnabled,
             TenantFeatureFlagEffectiveFrom: tenantFlagEffectiveFrom ?? Now.AddDays(-1),
             TenantFeatureFlagExpiresAt: tenantFlagExpiresAt,
-            KillSwitchActive: killSwitch);
+            KillSwitchActive: killSwitch,
+            FeatureAppMismatch: featureAppMismatch);
 
     private EntitlementDecision Evaluate(
         TenantContext tenant,
