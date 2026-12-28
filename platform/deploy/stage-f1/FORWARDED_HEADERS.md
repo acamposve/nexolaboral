@@ -1,0 +1,59 @@
+# Contrato de `X-Forwarded-For` / `KnownProxies` (Caddy → API)
+
+Define quién confía en qué para el pase de IP real del cliente en stage. Aplica ADR-001 (sesión e
+identidad) y el principio de denegación por defecto: lo que no está explícitamente confiado, no
+se confía.
+
+## Cadena de confianza
+
+```
+Cliente (IP real C)
+   │  HTTPS
+   ▼
+platform-edge (Caddy)  ── setea X-Forwarded-For: C, X-Forwarded-Proto
+   │                       (Caddy lo hace automáticamente en cada reverse_proxy)
+   ▼
+platform-api (ForwardedHeaders:KnownProxies = IP de Caddy)
+```
+
+1. **Caddy** es el único punto de entrada y setea `X-Forwarded-For` y `X-Forwarded-Proto` en cada
+   request proxied. Sobrescribe lo que venga del cliente: el header que llega a la API es
+   siempre el que Caddy construyó.
+2. **La API** procesa esos headers sólo si el socket emisor está en
+   `ForwardedHeaders:KnownProxies` (variable `PLATFORM_KNOWN_PROXIES` en `deploy/.env`, expuesta
+   como `ForwardedHeaders__KnownProxies` en `deploy/compose.stage.yml`).
+3. Un cliente NO puede falsear su IP enviando su propio `X-Forwarded-For`: los headers de
+   emisores que no están en `KnownProxies` se ignoran y la partición usa la IP del socket.
+
+## Reglas
+
+- `PLATFORM_KNOWN_PROXIES` contiene **sólo IPs explícitas** (una o varias separadas por coma).
+  Nunca rangos públicos, nunca `0.0.0.0/0`, nunca un wildcard. En stage es la IP del contenedor
+  `platform-edge` en la red `platform-edge`:
+  `docker inspect -f '{{range .NetworkSettings.Networks}}{{.IPAddress}} {{end}}' nexolaboral-stage-platform-edge-1`
+- Si queda vacío, la API ignora `X-Forwarded-For` por completo: las particiones de rate limiting
+  usan la IP del socket (el proxy). Es seguro pero agrupa a todos los clientes detrás del proxy
+  en un solo presupuesto.
+- `KnownProxies` es estático: se lee al arranque. Si la IP de Caddy cambia (recreación de la red
+  compose), actualizar `deploy/.env` y recrear `platform-api`.
+- `PLATFORM_TEST_MIGRATOR_CONNECTION` es una variable de tests (CI/local) y **nunca** aparece en
+  el compose de stage: el rol `platform_migrator` no existe como conexión de runtime en stage ni
+  producción (`docs/DB_ROLES.md`).
+
+## Validación en stage (procedimiento)
+
+1. Resolver la IP de Caddy en `platform-edge` (comando de arriba) y ponerla en
+   `PLATFORM_KNOWN_PROXIES`; recrear `platform-api`.
+2. Request legítimo a través de Caddy: la partición de rate limiting usa la IP del cliente.
+3. Request directo al API con `X-Forwarded-For` falsificado (desde una IP que no está en
+   `KnownProxies`): el header se ignora y la partición usa la IP del socket.
+4. Sin `PLATFORM_KNOWN_PROXIES`: la partición usa la IP del proxy para todos los clientes
+   (seguro, no falseable, pero grueso).
+
+## Qué NO hacer
+
+- No agregar `0.0.0.0/0`, rangos públicos ni `AcceptAllHeaders` a `KnownProxies`.
+- No confiar en `X-Forwarded-For` de clientes directos: sólo el socket proxy de confianza es
+  emisor válido.
+- No exponer el API fuera del borde: sólo Caddy publica puertos (80/443); el API es `expose`
+  interno.
