@@ -7,6 +7,7 @@
 #
 # Uso (obligatorio antes de `docker compose -f deploy/compose.stage.yml up -d`):
 #   sh deploy/stage-f1/validate-env.sh [ruta-al-env]     # default: deploy/.env
+#   sh deploy/stage-f1/validate-env.sh --self-test       # prueba los validadores de IP (fixtures)
 #
 # Sale 0 sólo si todo valida; en otro caso imprime cada problema y sale 1.
 
@@ -22,12 +23,6 @@ fail() {
 
 if [ "$(id -u)" -eq 0 ]; then
     echo "Nota: ejecutar como root no es necesario; este script sólo lee ${ENV_FILE}." >&2
-fi
-
-if [ ! -f "$ENV_FILE" ]; then
-    fail "No existe $ENV_FILE. Copiar deploy/stage-f1/env.stage-f1.example y reemplazar CADA placeholder."
-    echo "Validación fallida: 1 problema." >&2
-    exit 1
 fi
 
 # Variables obligatorias (el compose también las exige con :?, aquí se reportan todas juntas).
@@ -105,6 +100,86 @@ validate_ipv6() {
     esac
     return 0
 }
+
+# ---------------------------------------------------------------------------
+# Self-test de los validadores de IP (--self-test).
+#
+# Verifica que validate_ipv4/validate_ipv6 aceptan y rechazan lo que dice
+# FORWARDED_HEADERS.md, incluyendo IPv6 comprimida y loopback (::1). Se usa en
+# CI y antes de un despliegue para asegurar que la guarda no se degrada:
+#   sh deploy/stage-f1/validate-env.sh --self-test
+# Sale 0 sólo si todos los fixtures pasan.
+# ---------------------------------------------------------------------------
+if [ "${1:-}" = "--self-test" ]; then
+    selftest_failures=0
+
+    expect_valid() {
+        if "$@"; then
+            echo "OK   : $*"
+        else
+            echo "FALLO: se esperaba válida: $*" >&2
+            selftest_failures=$((selftest_failures + 1))
+        fi
+    }
+
+    expect_invalid() {
+        if "$@"; then
+            echo "FALLO: se esperaba rechazada: $*" >&2
+            selftest_failures=$((selftest_failures + 1))
+        else
+            echo "OK   : rechazada correctamente: $*"
+        fi
+    }
+
+    # IPv4: válidas (incluye subredes privadas de Docker/Caddy, legítimas).
+    expect_valid validate_ipv4 172.18.0.5
+    expect_valid validate_ipv4 172.17.0.2
+    expect_valid validate_ipv4 10.0.0.5
+    expect_valid validate_ipv4 192.168.1.10
+    expect_valid validate_ipv4 203.0.113.7
+
+    # IPv4: rechazos explícitos de formato inválido.
+    expect_invalid validate_ipv4 172.0.0.1.5
+    expect_invalid validate_ipv4 256.1.1.1
+    expect_invalid validate_ipv4 1.2.3
+    expect_invalid validate_ipv4 1.2.3.4.5
+    expect_invalid validate_ipv4 1.2.3.a
+    expect_invalid validate_ipv4 ..4
+    expect_invalid validate_ipv4 1..2.3
+
+    # IPv6: válidas, incluida la forma comprimida y el loopback ::1.
+    expect_valid validate_ipv6 ::1
+    expect_valid validate_ipv6 ::
+    expect_valid validate_ipv6 fd00::5
+    expect_valid validate_ipv6 fe80::1
+    expect_valid validate_ipv6 2001:db8::10
+    expect_valid validate_ipv6 2001:db8:0:0:0:0:2:1
+    expect_valid validate_ipv6 0:0:0:0:0:0:0:1
+    expect_valid validate_ipv6 fd12:3456:789a:bcde:f012:3456:789a:bcde
+
+    # IPv6: rechazos explícitos de formato inválido.
+    expect_invalid validate_ipv6 fd00:::5
+    expect_invalid validate_ipv6 12345::
+    expect_invalid validate_ipv6 gg00::1
+    expect_invalid validate_ipv6 1:2:3:4:5:6:7:8:9
+    expect_invalid validate_ipv6 1:2:3
+    expect_invalid validate_ipv6 1:2:3:4:5:6:7
+    expect_invalid validate_ipv6 ::1::2
+    expect_invalid validate_ipv6 ::ffff:1.2.3.4
+
+    if [ "$selftest_failures" -gt 0 ]; then
+        echo "Self-test fallido: $selftest_failures fixture(s)." >&2
+        exit 1
+    fi
+    echo "Self-test OK: todos los fixtures de IP pasan."
+    exit 0
+fi
+
+if [ ! -f "$ENV_FILE" ]; then
+    fail "No existe $ENV_FILE. Copiar deploy/stage-f1/env.stage-f1.example y reemplazar CADA placeholder."
+    echo "Validación fallida: 1 problema." >&2
+    exit 1
+fi
 
 for var in $required_vars; do
     value=$(get_var "$var")

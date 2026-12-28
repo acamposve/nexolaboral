@@ -831,11 +831,47 @@ paths:
                 items:
                   $ref: "#/components/schemas/AdminAuditChangeDto"
         "400":
-          description: Límite inválido, ventana occurredAfter >= occurredBefore, o cursorId sin occurredBefore.
+          description: |
+            Request inválido con código estable en el problem (`code`):
+            `invalid_audit_filter` (parámetro de filtro duplicado o malformado: tenantId,
+            appKey, correlationId, occurredAfter, occurredBefore, cursorId),
+            `invalid_audit_window` (timestamp malformado o occurredAfter >= occurredBefore),
+            `invalid_audit_cursor` (cursorId malformado o presente sin occurredBefore),
+            `invalid_limit` (limit no numérico o fuera de 1-500).
+            El binding es manual: parámetros duplicados o malformados nunca producen 500.
           content:
             application/problem+json:
               schema:
                 $ref: "#/components/schemas/ProblemDetails"
+              examples:
+                invalid_audit_filter:
+                  value:
+                    type: "urn:nexolaboral:problem:invalid_audit_filter"
+                    title: Invalid request
+                    status: 400
+                    detail: "Parameter 'occurredAfter' must appear at most once."
+                    code: invalid_audit_filter
+                invalid_audit_window:
+                  value:
+                    type: "urn:nexolaboral:problem:invalid_audit_window"
+                    title: Invalid request
+                    status: 400
+                    detail: "occurredAfter must be earlier than occurredBefore."
+                    code: invalid_audit_window
+                invalid_audit_cursor:
+                  value:
+                    type: "urn:nexolaboral:problem:invalid_audit_cursor"
+                    title: Invalid request
+                    status: 400
+                    detail: "cursorId requires occurredBefore (the occurred_at of the last row of the previous page)."
+                    code: invalid_audit_cursor
+                invalid_limit:
+                  value:
+                    type: "urn:nexolaboral:problem:invalid_limit"
+                    title: Invalid request
+                    status: 400
+                    detail: "limit must be between 1 and 500."
+                    code: invalid_limit
         "401":
           description: Token ausente o inválido.
         "403":
