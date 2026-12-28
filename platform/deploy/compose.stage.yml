@@ -74,6 +74,7 @@ services:
       Platform__ServiceTokens__Secrets__bplaboral: ${BPLABORAL_SERVICE_TOKEN_SECRET:?set BPLABORAL_SERVICE_TOKEN_SECRET}
       Platform__ServiceTokens__Secrets__convenciones: ${CONVENCIONES_SERVICE_TOKEN_SECRET:?set CONVENCIONES_SERVICE_TOKEN_SECRET}
       DataProtection__KeyRingPath: /var/lib/nexolaboral-platform/keys
+      ForwardedHeaders__KnownProxies: ${PLATFORM_KNOWN_PROXIES:-}
       PLATFORM_COMMIT: ${PLATFORM_COMMIT:-unknown}
     volumes:
       - platform-api-keys:/var/lib/nexolaboral-platform/keys

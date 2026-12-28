@@ -112,7 +112,7 @@ objetivo es OIDC propio con BFF, cookie de sesión y MFA
 | `POST /v1/entitlements/evaluate` | Service token (`v1.*`) | Evalúa entitlements con tenant resuelto por servidor |
 | `GET /v1/catalogs/...` | Service token u operator token | Países, estados, municipios y monedas (sólo lectura) |
 | `/v1/admin/tenants`, `/apps`, `/features`, `/entitlements`, `/flags`, `/kill-switches` | Operator token con `platform.admin` + `Idempotency-Key` en mutaciones | Administración con auditoría e idempotencia |
-| `GET /v1/admin/changes` | Operator token con `platform.audit.read` | Auditoría por tenant/app/correlación y `occurredAfter`/`occurredBefore` |
+| `GET /v1/admin/changes` | Operator token con `platform.audit.read` | Auditoría por tenant/app/correlación y `occurredAfter`/`occurredBefore`; paginación determinista con cursor compuesto `occurredBefore`+`cursorId` |
 
 Todas las mutaciones `/v1/admin` requieren `Idempotency-Key`; la misma clave con el mismo request
 reproduce la respuesta original y con un request distinto devuelve `409`. `X-Correlation-ID` se

@@ -47,6 +47,12 @@ Las variables están documentadas en `.env.example`. Las importantes:
   `CONVENCIONES_SERVICE_TOKEN_SECRET`: secretos de los service tokens `v1.*` de las apps.
 - `PLATFORM_SITE_ADDRESS`: `:80` para HTTP local; un host real para TLS automático de Caddy.
 - `PLATFORM_COMMIT`: commit expuesto por `/version`.
+- `PLATFORM_KNOWN_PROXIES`: IPs (separadas por coma) de los proxies de confianza para
+  `X-Forwarded-For`. En stage, la IP del contenedor `platform-caddy` en la red `platform-edge`
+  (resoluble con `docker inspect`). Si queda vacío, la API no procesa `X-Forwarded-For` y las
+  particiones de rate limiting por IP usan la IP del socket (el proxy), que no puede falsearse
+  pero agrupa a todos los clientes detrás del proxy. Un cliente NO puede falsear su IP enviando su
+  propio `X-Forwarded-For`: sólo las IPs en `KnownProxies` son aceptadas como emisores del header.
 
 Los secretos nunca se commitean. `deploy/.env` está ignorado por Git.
 

@@ -87,6 +87,7 @@ export interface AuditFilters {
   correlationId?: string;
   occurredAfter?: string;
   occurredBefore?: string;
+  cursorId?: string;
   appKey?: string;
   limit?: number;
 }

@@ -30,29 +30,30 @@ describe("audit pagination cursor", () => {
   it("returns null when the page is not full", () => {
     const next = buildNextAuditPageFilters(
       { limit: pageSize },
-      [{ occurredAt: "2026-12-28T10:00:00.000Z" }],
+      [{ occurredAt: "2026-12-28T10:00:00.000Z", id: "id-1" }],
       pageSize,
     );
     expect(next).toBeNull();
   });
 
-  it("cursors on the last row occurredAt for a full page", () => {
+  it("cursors on the last row (occurredAt, id) for a full page", () => {
     const results = [
-      { occurredAt: "2026-12-28T10:00:00.000Z" },
-      { occurredAt: "2026-12-28T09:00:00.000Z" },
-      { occurredAt: "2026-12-28T08:00:00.000Z" },
+      { occurredAt: "2026-12-28T10:00:00.000Z", id: "id-1" },
+      { occurredAt: "2026-12-28T09:00:00.000Z", id: "id-2" },
+      { occurredAt: "2026-12-28T08:00:00.000Z", id: "id-3" },
     ];
 
     const next = buildNextAuditPageFilters({ limit: pageSize }, results, pageSize);
     expect(next?.occurredBefore).toBe("2026-12-28T08:00:00.000Z");
+    expect(next?.cursorId).toBe("id-3");
     expect(next?.limit).toBe(pageSize);
   });
 
   it("keeps the tighter upper bound when the user set one", () => {
     const results = [
-      { occurredAt: "2026-12-28T10:00:00.000Z" },
-      { occurredAt: "2026-12-28T09:00:00.000Z" },
-      { occurredAt: "2026-12-28T08:00:00.000Z" },
+      { occurredAt: "2026-12-28T10:00:00.000Z", id: "id-1" },
+      { occurredAt: "2026-12-28T09:00:00.000Z", id: "id-2" },
+      { occurredAt: "2026-12-28T08:00:00.000Z", id: "id-3" },
     ];
 
     const next = buildNextAuditPageFilters(
@@ -61,10 +62,24 @@ describe("audit pagination cursor", () => {
       pageSize,
     );
     expect(next?.occurredBefore).toBe("2026-12-28T08:00:00.000Z");
+    expect(next?.cursorId).toBe("id-3");
   });
 
   it("returns null for an empty page", () => {
     const next = buildNextAuditPageFilters({ limit: pageSize }, [], pageSize);
+    expect(next).toBeNull();
+  });
+
+  it("returns null when the last row has no id", () => {
+    const next = buildNextAuditPageFilters(
+      { limit: pageSize },
+      [
+        { occurredAt: "2026-12-28T10:00:00.000Z", id: "id-1" },
+        { occurredAt: "2026-12-28T09:00:00.000Z", id: "id-2" },
+        { occurredAt: "2026-12-28T08:00:00.000Z", id: "" },
+      ],
+      pageSize,
+    );
     expect(next).toBeNull();
   });
 });

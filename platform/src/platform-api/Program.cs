@@ -1,6 +1,7 @@
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.DataProtection;
+using Microsoft.AspNetCore.HttpOverrides;
 using Microsoft.AspNetCore.Mvc;
 
 using NexoLaboral.Platform.Api;
@@ -92,6 +93,29 @@ builder.Services.AddAuthorizationBuilder()
         .RequireClaim(PlatformClaimTypes.Scope, PlatformScopes.AuditRead));
 
 WebApplication app = builder.Build();
+
+// Behind Caddy (or any reverse proxy) the socket address is the proxy, not the client. Processing
+// X-Forwarded-For/X-Forwarded-Proto restores the real client IP for the rate-limit partitions.
+// Security: only proxies listed in ForwardedHeaders:KnownProxies are trusted — a client cannot
+// spoof its IP by sending its own X-Forwarded-For, because untrusted proxies' headers are ignored
+// and the proxy itself is a KnownProxy whose header is honored. Caddy sets X-Forwarded-For
+// automatically for every proxied request.
+string? knownProxiesConfig = builder.Configuration["ForwardedHeaders:KnownProxies"];
+if (!string.IsNullOrWhiteSpace(knownProxiesConfig))
+{
+    builder.Services.Configure<ForwardedHeadersOptions>(options =>
+    {
+        options.ForwardedHeaders = ForwardedHeaders.XForwardedFor | ForwardedHeaders.XForwardedProto;
+        foreach (string proxy in knownProxiesConfig.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+        {
+            if (System.Net.IPAddress.TryParse(proxy, out System.Net.IPAddress? proxyAddress))
+            {
+                options.KnownProxies.Add(proxyAddress);
+            }
+        }
+    });
+    app.UseForwardedHeaders();
+}
 
 app.UseExceptionHandler(errorApp => errorApp.Run(async context =>
 {

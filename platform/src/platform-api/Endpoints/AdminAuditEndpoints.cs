@@ -22,6 +22,7 @@ public static class AdminAuditEndpoints
         string? correlationId,
         DateTimeOffset? occurredAfter,
         DateTimeOffset? occurredBefore,
+        Guid? cursorId,
         int? limit,
         PlatformAuditReader reader,
         ILogger<PlatformAuditReader> logger,
@@ -47,6 +48,15 @@ public static class AdminAuditEndpoints
                 "invalid_audit_window");
         }
 
+        if (cursorId is not null && occurredBefore is null)
+        {
+            return ApiProblems.Create(
+                StatusCodes.Status400BadRequest,
+                "Invalid request",
+                "cursorId requires occurredBefore (the occurred_at of the last row of the previous page).",
+                "invalid_audit_cursor");
+        }
+
         string? normalizedAppKey = string.IsNullOrWhiteSpace(appKey) ? null : appKey.Trim();
         string? normalizedCorrelation = string.IsNullOrWhiteSpace(correlationId)
             ? null
@@ -59,6 +69,7 @@ public static class AdminAuditEndpoints
                 normalizedCorrelation,
                 occurredAfter,
                 occurredBefore,
+                cursorId,
                 limit ?? 100,
                 cancellationToken)),
             logger);
