@@ -45,7 +45,7 @@ tenant y la app siguen resolviéndose en el servidor y la denegación por defect
 | Operación administrativa real vía Caddy | Mapeo, toggles, correlación, idempotencia y auditoría |
 | Browser E2E con Chrome headless | Mapeo, suspensión/activación de concesión, flag OFF/ON, kill switch ON/OFF, motivo obligatorio, auditoría por tenant/correlación y ventana de vigencia; sin errores de consola/red |
 | OpenAPI | Validado con `openapi-spec-validator` (22 paths, 32 schemas) |
-| CI de GitHub Actions | Workflow actualizado; resultado a verificar en el PR #4 |
+| CI de GitHub Actions | 5 jobs en verde en el run `52195538759` (commit funcional `abd1e5c`) |
 
 El E2E se ejecutó manualmente contra el compose local, con un operator token real emitido por
 `scripts/dev/mint-operator-token.py`, el seed sintético de `db/dev/` y datos de prueba. No quedó
