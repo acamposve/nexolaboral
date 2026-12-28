@@ -730,6 +730,95 @@ public sealed class AdminIntegrationTests
         Assert.Equal(olderTimestamp, changes[2].GetProperty("occurredAt").GetDateTimeOffset());
     }
 
+    [SkippableFact]
+    public async Task Audit_cursor_pagination_works_with_tenant_and_window_filters()
+    {
+        Skip.If(!this.fixture.IsConfigured, "Integration database is not configured.");
+        string suffix = Guid.NewGuid().ToString("N")[..10];
+        string correlationId = $"filtered-cursor-{suffix}";
+        string setupCorrelationId = $"filtered-cursor-setup-{suffix}";
+
+        using HttpClient client = this.fixture.CreateClient(
+            this.fixture.CreateOperatorToken("platform.admin", "platform.audit.read"));
+
+        using HttpResponseMessage tenantResponse = await SendJsonAsync(
+            client,
+            HttpMethod.Post,
+            "/v1/admin/tenants",
+            new { name = $"Filtered cursor tenant {suffix}" },
+            setupCorrelationId,
+            $"filtered-cursor-tenant-{suffix}");
+        tenantResponse.EnsureSuccessStatusCode();
+        AdminTenantDto? tenant = await tenantResponse.Content.ReadFromJsonAsync<AdminTenantDto>();
+        Assert.NotNull(tenant);
+
+        await using Npgsql.NpgsqlConnection migratorConnection = new(this.fixture.MigratorConnection!);
+        await migratorConnection.OpenAsync();
+        DateTimeOffset sharedTimestamp = TruncateToMicroseconds(DateTimeOffset.UtcNow);
+
+        // 6 rows for this tenant, all sharing one occurred_at, so the (occurred_at, id) cursor is
+        // exercised together with the tenantId and time-window filters of the real query.
+        await using Npgsql.NpgsqlTransaction insertTransaction = await migratorConnection.BeginTransactionAsync();
+        for (int index = 0; index < 6; index++)
+        {
+            await using Npgsql.NpgsqlCommand insertRow = new(
+                """
+                INSERT INTO platform.entitlement_changes
+                    (tenant_id, capability_key, change_type, actor_subject, reason, correlation_id, occurred_at)
+                VALUES
+                    (@tenant, @capability, 'test.filtered_cursor', 'integration-test', 'filtered cursor test', @correlation, @shared)
+                """,
+                migratorConnection,
+                insertTransaction);
+            insertRow.Parameters.AddWithValue("tenant", tenant.Id);
+            insertRow.Parameters.AddWithValue("capability", $"avila.test.filtered.{index}");
+            insertRow.Parameters.AddWithValue("correlation", correlationId);
+            insertRow.Parameters.AddWithValue("shared", sharedTimestamp);
+            await insertRow.ExecuteNonQueryAsync();
+        }
+
+        await insertTransaction.CommitAsync();
+
+        DateTimeOffset windowStart = sharedTimestamp.AddMinutes(-1);
+        HashSet<string> seenIds = [];
+        string? cursorOccurredAt = null;
+        string? cursorId = null;
+
+        // Paginate 2 rows at a time; the cursor carries occurredBefore + cursorId while the
+        // tenantId and occurredAfter filters stay applied on every page.
+        for (int page = 0; page < 5; page++)
+        {
+            string path = $"/v1/admin/changes?tenantId={tenant.Id}&correlationId={correlationId}"
+                + $"&occurredAfter={Uri.EscapeDataString(windowStart.ToString("O"))}&limit=2";
+            if (cursorId is not null)
+            {
+                path += $"&occurredBefore={Uri.EscapeDataString(cursorOccurredAt!)}&cursorId={cursorId}";
+            }
+
+            using HttpResponseMessage pageResponse = await client.GetAsync(path);
+            pageResponse.EnsureSuccessStatusCode();
+            List<JsonElement>? rows = await pageResponse.Content.ReadFromJsonAsync<List<JsonElement>>();
+            Assert.NotNull(rows);
+            Assert.True(rows.Count <= 2);
+
+            foreach (JsonElement change in rows)
+            {
+                string changeId = change.GetProperty("id").GetString()!;
+                Assert.True(seenIds.Add(changeId), $"Row {changeId} appeared twice.");
+            }
+
+            if (rows.Count < 2)
+            {
+                break;
+            }
+
+            cursorOccurredAt = rows[^1].GetProperty("occurredAt").GetString();
+            cursorId = rows[^1].GetProperty("id").GetString();
+        }
+
+        Assert.Equal(6, seenIds.Count);
+    }
+
     private static DateTimeOffset TruncateToMicroseconds(DateTimeOffset value)
     {
         long ticks = value.UtcTicks;

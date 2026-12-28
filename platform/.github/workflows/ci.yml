@@ -130,8 +130,10 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: "22"
+          cache: npm
+          cache-dependency-path: sdk/typescript/package-lock.json
       - name: Install
-        run: npm install --no-save
+        run: npm ci
       - name: Type check
         run: npx tsc --noEmit
       - name: Test

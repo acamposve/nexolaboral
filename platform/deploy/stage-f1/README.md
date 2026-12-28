@@ -1,0 +1,24 @@
+# Stage F1 — paquete de arranque
+
+Plantillas y checklists para incorporar la primera aplicación (Convenciones) al stage de la
+plataforma. Todo lo que hay aquí son plantillas de ejemplo **sin valores reales**: los secretos
+reales viven en el gestor de secretos y en `deploy/.env` (ignorado por Git). No modifica
+CONSTITUTION.md ni los ADR-001..ADR-004; los aplica.
+
+Contenido:
+
+| Archivo | Propósito |
+|---|---|
+| [`env.stage-f1.example`](./env.stage-f1.example) | Plantilla de variables/secretos de ejemplo para stage F1 (sin valores reales) |
+| [`SMOKE_CHECKLIST.md`](SMOKE_CHECKLIST.md) | Checklist de humo para Convenciones: mapeo 1:1 `tenant↔company` y kill switch del worker |
+| [`FORWARDED_HEADERS.md`](FORWARDED_HEADERS.md) | Contrato de `X-Forwarded-For` / `KnownProxies` entre Caddy y la API |
+
+Uso:
+
+```bash
+cp deploy/stage-f1/env.stage-f1.example deploy/.env   # reemplazar cada placeholder
+# completar el checklist de humo de Convenciones antes de emitir el primer service token
+```
+
+El orden de admisión completo y las precondiciones por app están en
+[`docs/F1_STAGE_ADMISSION_CHECKLIST.md`](../docs/F1_STAGE_ADMISSION_CHECKLIST.md).
