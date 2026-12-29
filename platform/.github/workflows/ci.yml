@@ -139,6 +139,14 @@ jobs:
       - name: Test
         run: npx vitest run
 
+  sdk-drift:
+    name: SDK drift check
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Verify reference SDK checksums and version alignment
+        run: sh scripts/check-sdk-drift.sh
+
   openapi:
     name: OpenAPI validation (Redocly)
     runs-on: ubuntu-latest

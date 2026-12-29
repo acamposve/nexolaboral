@@ -1,10 +1,22 @@
 {
   "name": "@nexolaboral/entitlements-client",
-  "version": "0.1.0",
+  "version": "1.0.0",
   "private": true,
   "type": "module",
+  "description": "NexoLaboral Platform entitlements client (reference implementation). Fail-closed, kill-switch-aware, TTL <= 60s.",
   "main": "entitlements-client.ts",
   "types": "entitlements-client.ts",
+  "files": [
+    "entitlements-client.ts"
+  ],
+  "publishConfig": {
+    "registry": "https://npm.pkg.github.com"
+  },
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/acamposve/nexolaboral-platform"
+  },
+  "license": "MIT",
   "scripts": {
     "test": "vitest run"
   },
