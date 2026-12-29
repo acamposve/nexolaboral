@@ -1,6 +1,6 @@
 # F0.13 — Riesgos y limitaciones (runbook de smoke F1 y plan de convergencia)
 
-Estado: rama `chore/f1-stage-smoke-and-consolidation-plan`, PR __PR__ hacia `main` en el
+Estado: rama `chore/f1-stage-smoke-and-consolidation-plan`, PR #15 hacia `main` en el
 repositorio exacto `acamposve/nexolaboral-platform`, creada desde `main` en `c0cd888` (merge del
 PR #14). Sólo documentación: no cambia código, migraciones, compose ni Caddyfile. No modifica
 `avila-erp`, `bp-laboral` ni `convencion-aspire-ai`; respeta `CONSTITUTION.md`, ADR-001..ADR-004 y
@@ -53,7 +53,8 @@ Notas de ejecución local en Windows (no afectan a CI, que corre en Ubuntu):
   en la red host de la VM, con el repo montado en `/run/desktop/mnt/host/c/...` para que el bind
   mount de la Caddyfile resuelva en el daemon. Mismo script, sin modificaciones.
 
-CI del PR: __CI__
+CI del PR #15: ver los checks del HEAD final de la rama en el PR; el resultado (8 jobs) se registra en la
+descripción del PR para no mover el HEAD verificado con un commit adicional.
 
 ## Pendientes y riesgos aceptados
 
