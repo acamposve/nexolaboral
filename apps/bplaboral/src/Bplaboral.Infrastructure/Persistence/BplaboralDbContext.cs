@@ -1,3 +1,6 @@
+using System.Data;
+using System.Data.Common;
+
 using Bplaboral.Application.Tenancy;
 using Bplaboral.Domain.Benefits;
 using Bplaboral.Domain.Companies;
@@ -12,6 +15,7 @@ using Bplaboral.Domain.Tenancy;
 using Bplaboral.Domain.Valuation;
 
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Diagnostics;
 
 namespace Bplaboral.Infrastructure.Persistence;
 
@@ -35,6 +39,7 @@ public sealed class BplaboralDbContext : DbContext
     private readonly bool isPlatformAdmin;
     private readonly long tenantId;
     private readonly TenantKind? tenantKind;
+    private bool identityLookup;
 
     public BplaboralDbContext(
         DbContextOptions<BplaboralDbContext> options,
@@ -46,6 +51,34 @@ public sealed class BplaboralDbContext : DbContext
         this.isPlatformAdmin = current.IsPlatformAdmin;
         this.tenantId = current.TenantId ?? 0;
         this.tenantKind = current.Kind;
+    }
+
+    /// <summary>
+    /// Enables the narrow identity lookup exception used by login, registration and global e-mail
+    /// uniqueness checks. Only the <c>app_users</c> and <c>tenants</c> RLS policies honor it; every
+    /// other tenant-scoped table remains under the normal tenant policy.
+    /// </summary>
+    public void EnableIdentityLookup()
+    {
+        this.identityLookup = true;
+
+        DbConnection connection = this.Database.GetDbConnection();
+        if (connection.State == ConnectionState.Open)
+        {
+            TenantRlsSession.Apply(
+                connection,
+                this.isPlatformAdmin,
+                this.isAuthenticated,
+                this.tenantId,
+                this.tenantKind,
+                this.identityLookup);
+        }
+    }
+
+    protected override void OnConfiguring(DbContextOptionsBuilder optionsBuilder)
+    {
+        base.OnConfiguring(optionsBuilder);
+        optionsBuilder.AddInterceptors(new TenantRlsConnectionInterceptor(this));
     }
 
     public DbSet<ValuationScoreSnapshot> ValuationScoreSnapshots => this.Set<ValuationScoreSnapshot>();
@@ -1217,5 +1250,35 @@ public sealed class BplaboralDbContext : DbContext
                 && entity.TenantId == this.tenantId));
 
         base.OnModelCreating(modelBuilder);
+    }
+
+    private sealed class TenantRlsConnectionInterceptor(BplaboralDbContext context)
+        : DbConnectionInterceptor
+    {
+        public override void ConnectionOpened(DbConnection connection, ConnectionEndEventData eventData)
+        {
+            TenantRlsSession.Apply(
+                connection,
+                context.isPlatformAdmin,
+                context.isAuthenticated,
+                context.tenantId,
+                context.tenantKind,
+                context.identityLookup);
+        }
+
+        public override async Task ConnectionOpenedAsync(
+            DbConnection connection,
+            ConnectionEndEventData eventData,
+            CancellationToken cancellationToken = default)
+        {
+            await TenantRlsSession.ApplyAsync(
+                connection,
+                context.isPlatformAdmin,
+                context.isAuthenticated,
+                context.tenantId,
+                context.tenantKind,
+                context.identityLookup,
+                cancellationToken).ConfigureAwait(false);
+        }
     }
 }

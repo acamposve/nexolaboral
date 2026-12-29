@@ -1,3 +1,5 @@
+using Bplaboral.Application.Tenancy;
+using Bplaboral.Domain.Tenancy;
 using Bplaboral.Infrastructure.Persistence;
 
 using Microsoft.EntityFrameworkCore;
@@ -110,7 +112,14 @@ internal sealed class PostgresWebDatabase : IAsyncDisposable
         var builder = new DbContextOptionsBuilder<BplaboralDbContext>();
         builder.UseBplaboralNpgsql(options);
 
-        return new BplaboralDbContext(builder.Options);
+        return new BplaboralDbContext(
+            builder.Options,
+            new FixedAccessor(new TenantContext(true, true, null, null)));
+    }
+
+    private sealed class FixedAccessor(ITenantContext current) : ITenantContextAccessor
+    {
+        public ITenantContext Current { get; } = current;
     }
 
     public async ValueTask DisposeAsync()

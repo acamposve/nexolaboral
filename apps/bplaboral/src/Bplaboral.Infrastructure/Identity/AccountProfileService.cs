@@ -57,6 +57,7 @@ public sealed class AccountProfileService : IAccountProfileService
         string newEmail,
         CancellationToken cancellationToken = default)
     {
+        this.context.EnableIdentityLookup();
         (AppUser? user, Tenant? tenant) = await this.LoadAsync(cancellationToken);
         if (user is null || tenant is null)
         {

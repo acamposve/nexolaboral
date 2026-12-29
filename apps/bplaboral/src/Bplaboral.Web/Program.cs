@@ -40,6 +40,7 @@ builder.Services.AddOpenApi(options =>
 // ConnectionStrings:Default is supplied externally; otherwise the app runs without a database.
 builder.Services.AddBplaboralPersistence(builder.Configuration);
 builder.Services.AddBplaboralIdentity(builder.Configuration);
+builder.Services.AddBplaboralPlatformEntitlements(builder.Configuration);
 
 // Slice 1 baseline: cookie authentication, default deny, tenant claims, antiforgery,
 // secure cookies/session and access to the current tenant context.

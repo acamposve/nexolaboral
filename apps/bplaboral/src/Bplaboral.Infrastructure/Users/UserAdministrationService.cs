@@ -60,6 +60,7 @@ public sealed class UserAdministrationService : IUserAdministrationService
         string password,
         CancellationToken cancellationToken = default)
     {
+        this.context.EnableIdentityLookup();
         (long? tenantId, long? currentUserId, UserAdministrationResult? error) = this.Resolve();
         if (error is not null || tenantId is null || currentUserId is null)
         {
@@ -151,6 +152,7 @@ public sealed class UserAdministrationService : IUserAdministrationService
         string? newPassword,
         CancellationToken cancellationToken = default)
     {
+        this.context.EnableIdentityLookup();
         (long? tenantId, long? currentUserId, UserAdministrationResult? error) = this.Resolve();
         if (error is not null || tenantId is null || currentUserId is null)
         {
