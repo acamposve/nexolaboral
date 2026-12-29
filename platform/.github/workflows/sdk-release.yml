@@ -37,6 +37,8 @@ jobs:
       - name: SDK drift check (checksums + version alignment)
         run: sh scripts/check-sdk-drift.sh
       - name: Verify tag matches the SDK version
+        # Only meaningful on an sdk-v* tag push; a manual dispatch runs from a branch.
+        if: ${{ github.event_name == 'push' }}
         run: |
           csproj_version=$(sed -n 's/.*<Version>\(.*\)<\/Version>.*/\1/p' \
             sdk/dotnet/NexoLaboral.Entitlements.Client/NexoLaboral.Entitlements.Client.csproj | head -1)
