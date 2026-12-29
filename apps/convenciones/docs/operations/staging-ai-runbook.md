@@ -56,6 +56,12 @@ below are diagnostic references, not an alternative worker activation procedure.
 | Supabase URL | Supabase → Project Settings → API → Project URL | already `vars.SUPABASE_URL` |
 | Supabase service key | Supabase → Project Settings → API → `service_role` secret | already `secrets.SUPABASE_SECRET_KEY` |
 | Bucket | Supabase → Storage → bucket **documents**, **Private** | already `Documents__Bucket=documents` |
+| NexoLaboral platform base URL | Platform owner (F1 handoff) | GitHub **variable** `PLATFORM_ENTITLEMENTS_BASE_URL` (environment `staging`) |
+| NexoLaboral worker capability | Platform handoff; default `convenciones.worker.process` | GitHub **variable** `PLATFORM_ENTITLEMENTS_WORKER_CAPABILITY` (optional) |
+| NexoLaboral service token | Platform owner / secret manager (`v1.*` for `convenciones` + pilot tenant) | GitHub **secret** `PLATFORM_ENTITLEMENTS_SERVICE_TOKEN` or **variable** `PLATFORM_ENTITLEMENTS_SERVICE_TOKEN_FILE` for a mounted rotating file |
+
+The worker resolves the token on every evaluation and fails closed if the platform or the token is
+unavailable. See [platform-entitlements.md](platform-entitlements.md).
 
 Never paste a key into a commit, issue, log, chat or `.env.example`. The workflow writes the real
 `.env` on the droplet with `umask 077`; the file must stay `chmod 600`.

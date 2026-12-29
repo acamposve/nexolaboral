@@ -1,3 +1,4 @@
+using Convenciones.Worker.Platform;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 
@@ -16,7 +17,8 @@ public sealed class ProcessingWorker(
     IProcessingStage stage,
     WorkerHeartbeat heartbeat,
     WorkerOptions options,
-    ILogger<ProcessingWorker> logger) : BackgroundService
+    ILogger<ProcessingWorker> logger,
+    IWorkerEntitlementGate entitlementGate) : BackgroundService
 {
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
@@ -62,6 +64,15 @@ public sealed class ProcessingWorker(
             ProcessingJob? job = null;
             try
             {
+                WorkerGateResult gate = await entitlementGate
+                    .EvaluateAsync(stoppingToken)
+                    .ConfigureAwait(false);
+                if (!gate.Allowed)
+                {
+                    await DelayAsync(options.PollIntervalSeconds, stoppingToken).ConfigureAwait(false);
+                    continue;
+                }
+
                 job = await queue.ClaimAsync(options.DeadlineUtc, stoppingToken).ConfigureAwait(false);
                 if (job is null)
                 {

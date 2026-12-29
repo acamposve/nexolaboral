@@ -25,6 +25,27 @@ worker-enable.sh
 
 The override is the only place where `Worker__Enabled=true` exists for a running container.
 
+## Platform entitlement gate (F1)
+
+Since the F1 integration, enabling the worker also requires the NexoLaboral platform gate. The
+worker resolves `Platform:Entitlements` at startup; with `Worker__Enabled=true` and a missing
+endpoint, capability, token source or explicit single-company scope it exits with code **7**
+before the host starts. The cap is read through the reference .NET client:
+
+- capability: `convenciones.worker.process`;
+- the client sends `X-Correlation-ID`, resolves the service token on every evaluation, scopes its
+  cache by `(app, tenant, capability)` and does not cache kill-switch decisions;
+- before every `ClaimAsync`, the worker asks its `IWorkerEntitlementGate`; if the gate does not
+  allow, it waits for the next poll without claiming;
+- `Worker__Enabled`, `Worker__DeadlineUtc`, `Worker__RequireScope`, `Worker__AllowedCompanyId` and
+  `Worker__AuthorizedCompanyId` remain the local brakes. The platform gate is an additional
+  brake, not a replacement. For the F1 pilot the two company values must be equal (one company per
+  tenant).
+
+The token comes from `Platform__Entitlements__ServiceToken` or, preferably, from a file named by
+`Platform__Entitlements__ServiceTokenFile` that the secret manager updates; it is never logged.
+See [platform-entitlements.md](platform-entitlements.md) for the full configuration and evidence.
+
 ## Scope, tenant and AI/human precedence
 
 Staging scope is a tuple, not a single ID:
@@ -37,8 +58,10 @@ Staging scope is a tuple, not a single ID:
 - the run must belong to the allowed company and, when both are supplied, to the allowed document.
 
 `WorkerScopeValidator` performs these checks against the existing document/run relationships before
-the worker host starts. An invalid scope exits with code 6. Production keeps `RequireScope=false` and
-therefore keeps the previous unscoped behaviour.
+the worker host starts. An invalid scope exits with code 6. The F1 platform entitlement gate requires
+`RequireScope=true` whenever `Worker__Enabled=true`, so an unscoped worker no longer starts; this is
+the intentional one-company-per-tenant pilot boundary. A future unscoped or multi-company mode needs
+a new decision and a platform ADR, not a silent fallback.
 
 AI classification writes and human corrections share one lock hierarchy: document first, then run,
 then clause. Reviews take shared document/run locks and an exclusive clause lock; extraction,

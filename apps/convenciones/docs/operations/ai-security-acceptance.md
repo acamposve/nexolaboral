@@ -113,8 +113,13 @@ transaction as the expired-lease transition; covered by `ProcessingQueueTests.Ex
 - The same reservation takes a per-company advisory lock and rejects a second active run:
   `Processing:MaxActiveRunsPerCompany` (default **1**) → `409 concurrency_limit`.
 - Evidence: `QuotaTests.Active_run_cap_rejects_a_second_run_for_the_company`.
-- `Worker__Enabled=false` is the kill switch and is the deployed state. It has not been exercised in
-  a live incident; stopping the worker leaves runs queued, never partially completed.
+- `Worker__Enabled=false` is the local kill switch and is the deployed state. It has not been
+  exercised in a live incident; stopping the worker leaves runs queued, never partially completed.
+- F1 adds a remote platform kill switch evaluated before `ClaimAsync` (capability
+  `convenciones.worker.process`; global `*`, app `convenciones` or capability scope). An active
+  kill switch, a 401/403/429/5xx or an unreachable platform makes the gate deny and the worker
+  does not claim. The platform decision is not cached when it is a kill switch. The local
+  `Worker__Enabled` remains and is checked first; both must allow processing.
 
 ## 9. Acceptance checklist
 

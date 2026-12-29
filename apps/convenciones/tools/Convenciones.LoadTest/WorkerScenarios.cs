@@ -7,6 +7,7 @@ using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using Convenciones.Worker;
+using Convenciones.Worker.Platform;
 using Microsoft.Extensions.Logging.Abstractions;
 using Npgsql;
 
@@ -24,6 +25,7 @@ namespace Convenciones.LoadTest;
 public sealed class WorkerScenarios(PostgresHarness database, LoadFixture fixture)
 {
     private static readonly TimeSpan StubLatency = TimeSpan.FromSeconds(2);
+    private static readonly IWorkerEntitlementGate AllowAllGate = new AllowAllEntitlementGate();
 
     /// <summary>
     /// Seven documents per minute for ten minutes (70 total, the 5x burst), with the worker running:
@@ -45,7 +47,8 @@ public sealed class WorkerScenarios(PostgresHarness database, LoadFixture fixtur
             new StubStage(StubLatency),
             new WorkerHeartbeat(database.WorkerConnectionString),
             options,
-            NullLogger<ProcessingWorker>.Instance);
+            NullLogger<ProcessingWorker>.Instance,
+            AllowAllGate);
 
         var process = Process.GetCurrentProcess();
         var cpuBefore = process.TotalProcessorTime;
@@ -106,7 +109,8 @@ public sealed class WorkerScenarios(PostgresHarness database, LoadFixture fixtur
             new StubStage(StubLatency),
             new WorkerHeartbeat(database.WorkerConnectionString),
             options,
-            NullLogger<ProcessingWorker>.Instance);
+            NullLogger<ProcessingWorker>.Instance,
+            AllowAllGate);
 
         var process = Process.GetCurrentProcess();
         var cpuBefore = process.TotalProcessorTime;
@@ -252,4 +256,15 @@ public sealed class WorkerScenarios(PostgresHarness database, LoadFixture fixtur
             return Task.Delay(delay, cancellationToken);
         }
     }
+
+    private sealed class AllowAllEntitlementGate : IWorkerEntitlementGate
+    {
+        public Task<WorkerGateResult> EvaluateAsync(CancellationToken cancellationToken) =>
+            Task.FromResult(new WorkerGateResult(
+                true,
+                "allowed",
+                "effective",
+                "load-test"));
+    }
+
 }

@@ -1,8 +1,10 @@
 using System.Globalization;
 using Convenciones.Worker.Financial;
+using Convenciones.Worker.Platform;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
+using Microsoft.Extensions.Logging;
 
 namespace Convenciones.Worker;
 
@@ -178,6 +180,14 @@ public static class Program
             return options.ScopeInvalid ? 4 : 5;
         }
 
+        var platformOptions = PlatformEntitlementsOptionsFactory.From(builder.Configuration);
+        var platformError = PlatformEntitlementsPolicy.Validate(platformOptions, options);
+        if (platformError is not null)
+        {
+            Console.Error.WriteLine(platformError);
+            return 7;
+        }
+
         var scopeValidationError = await WorkerScopeValidator.ValidateAsync(
             connectionString,
             options,
@@ -188,6 +198,9 @@ public static class Program
             return 6;
         }
         builder.Services.AddSingleton(options);
+        builder.Services.AddSingleton(platformOptions);
+        builder.Services.AddSingleton<IWorkerEntitlementGate>(serviceProvider =>
+            CreateEntitlementGate(serviceProvider, platformOptions));
         builder.Services.AddSingleton(new ProcessingQueue(connectionString, options));
     builder.Services.AddSingleton(new WorkerHeartbeat(connectionString));
         WorkerComposition.AddProcessingStage(builder.Services, builder.Configuration, connectionString);
@@ -208,6 +221,33 @@ builder.Services.AddHostedService<ProcessingWorker>();
 
         await builder.Build().RunAsync().ConfigureAwait(false);
         return 0;
+    }
+
+    private static IWorkerEntitlementGate CreateEntitlementGate(
+        IServiceProvider services,
+        PlatformEntitlementsOptions platformOptions)
+    {
+        if (!platformOptions.IsConfigured)
+        {
+            return new FailClosedWorkerEntitlementGate(
+                services.GetRequiredService<ILogger<FailClosedWorkerEntitlementGate>>());
+        }
+
+        var tokenProvider = new PlatformServiceTokenProvider(platformOptions);
+        var client = new EntitlementsClient(new EntitlementsClientOptions
+        {
+            BaseUrl = platformOptions.BaseUrl,
+            ServiceToken = tokenProvider.GetToken,
+            CacheTtlSeconds = platformOptions.CacheTtlSeconds,
+            TimeoutSeconds = platformOptions.TimeoutSeconds,
+            CorrelationPrefix = platformOptions.CorrelationPrefix,
+        });
+
+        return new PlatformWorkerGate(
+            client,
+            platformOptions.WorkerCapability,
+            platformOptions.CorrelationPrefix,
+            services.GetRequiredService<ILogger<PlatformWorkerGate>>());
     }
 
     private static int ReadPositive(string? value, int fallback) =>

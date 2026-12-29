@@ -91,7 +91,8 @@ public sealed class WorkerDeadlineLifecycleTests(PostgresFixture fixture) : IAsy
             stage,
             new WorkerHeartbeat(fixture.ConnectionString),
             options,
-            NullLogger<ProcessingWorker>.Instance);
+            NullLogger<ProcessingWorker>.Instance,
+            WorkerGateStubs.AllowAll);
 
         await worker.StartAsync(CancellationToken.None);
         try

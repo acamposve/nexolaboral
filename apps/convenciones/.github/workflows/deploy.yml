@@ -95,6 +95,10 @@ jobs:
           AZURE_AI_API_KEY: ${{ secrets.AZURE_AI_API_KEY }}
           DOCUMENT_INTELLIGENCE_ENDPOINT: ${{ vars.DOCUMENT_INTELLIGENCE_ENDPOINT }}
           DOCUMENT_INTELLIGENCE_API_KEY: ${{ secrets.DOCUMENT_INTELLIGENCE_API_KEY }}
+          PLATFORM_ENTITLEMENTS_BASE_URL: ${{ vars.PLATFORM_ENTITLEMENTS_BASE_URL }}
+          PLATFORM_ENTITLEMENTS_WORKER_CAPABILITY: ${{ vars.PLATFORM_ENTITLEMENTS_WORKER_CAPABILITY }}
+          PLATFORM_ENTITLEMENTS_SERVICE_TOKEN: ${{ secrets.PLATFORM_ENTITLEMENTS_SERVICE_TOKEN }}
+          PLATFORM_ENTITLEMENTS_SERVICE_TOKEN_FILE: ${{ vars.PLATFORM_ENTITLEMENTS_SERVICE_TOKEN_FILE }}
         run: |
           set -euo pipefail
           umask 077
@@ -129,6 +133,18 @@ jobs:
             printf 'DocumentIntelligence__Endpoint=%s\n' "$DOCUMENT_INTELLIGENCE_ENDPOINT"
             printf 'DocumentIntelligence__ApiKey=%s\n' "$DOCUMENT_INTELLIGENCE_API_KEY"
             printf 'Worker__Enabled=false\n'
+            if [ -n "${PLATFORM_ENTITLEMENTS_BASE_URL:-}" ]; then
+              printf 'Platform__Entitlements__BaseUrl=%s\n' "$PLATFORM_ENTITLEMENTS_BASE_URL"
+            fi
+            if [ -n "${PLATFORM_ENTITLEMENTS_WORKER_CAPABILITY:-}" ]; then
+              printf 'Platform__Entitlements__WorkerCapability=%s\n' "$PLATFORM_ENTITLEMENTS_WORKER_CAPABILITY"
+            fi
+            if [ -n "${PLATFORM_ENTITLEMENTS_SERVICE_TOKEN:-}" ]; then
+              printf 'Platform__Entitlements__ServiceToken=%s\n' "$PLATFORM_ENTITLEMENTS_SERVICE_TOKEN"
+            fi
+            if [ -n "${PLATFORM_ENTITLEMENTS_SERVICE_TOKEN_FILE:-}" ]; then
+              printf 'Platform__Entitlements__ServiceTokenFile=%s\n' "$PLATFORM_ENTITLEMENTS_SERVICE_TOKEN_FILE"
+            fi
             printf 'Processing__MaxActiveRunsPerCompany=1\n'
             printf 'Retention__IntervalMinutes=360\n'
             printf 'Retention__BatchSize=100\n'

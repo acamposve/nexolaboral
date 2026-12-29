@@ -8,7 +8,10 @@ HTTPS since 2026-11-01; last deploy 2026-11-14 at `97a2cac`). Work merged to `ma
 redirect.
 **AI worker:** `Worker__Enabled=false` by default. A scoped window is enabled only through the
 `worker-enable` stage, with an allowlist, a UTC deadline and an independent watchdog; see the
-[staging AI runbook](staging-ai-runbook.md).
+[staging AI runbook](staging-ai-runbook.md). Since F1 the worker also requires the NexoLaboral
+platform entitlement gate (`Platform:Entitlements`); it evaluates `convenciones.worker.process`
+before claiming and fails closed when the platform or kill switch denies. See
+[platform-entitlements.md](platform-entitlements.md).
 
 ---
 
@@ -62,6 +65,7 @@ Everything is injected at deploy time; nothing is baked into an image and nothin
 | `SUPABASE_SECRET_KEY` | Server-side project key: Storage (bypasses storage RLS) **and** the Auth Admin API used for invitations | Supabase → Settings → API Keys → Secret keys | API (`Supabase__Key`; `Documents__SupabaseSecretKey` is still read as a fallback) |
 | `SSH_PRIVATE_KEY` | Deploy key | Generated for this deployment, stored outside the repository | Deploy workflow |
 | `SSH_KNOWN_HOSTS` | Host-key pinning for SSH | `ssh-keyscan -H <ip>` after the droplet exists | Deploy workflow |
+| `PLATFORM_ENTITLEMENTS_SERVICE_TOKEN` | F1 bridge service token `v1.*` for the pilot (`app=convenciones`, tenant) | NexoLaboral platform owner / secret manager; never commit it | Worker (`Platform__Entitlements__ServiceToken`). Optional; the worker gate fails closed without it |
 
 ### GitHub Environment `staging` — variables
 
@@ -76,6 +80,9 @@ Everything is injected at deploy time; nothing is baked into an image and nothin
 | `SUPABASE_DB_USER` | `postgres.<project-ref>` |
 | `SSH_HOST` | Droplet public IPv4 |
 | `SSH_USER` | Deployment user on the droplet |
+| `PLATFORM_ENTITLEMENTS_BASE_URL` | NexoLaboral platform API base URL for the F1 worker gate (optional until the pilot is configured) |
+| `PLATFORM_ENTITLEMENTS_WORKER_CAPABILITY` | Capability key; defaults to `convenciones.worker.process` |
+| `PLATFORM_ENTITLEMENTS_SERVICE_TOKEN_FILE` | Optional mounted secret-file path, read on every evaluation for token rotation; alternative to the token secret |
 
 The database password is passed as a separate value and assembled into the Npgsql connection string
 inside the process (`NpgsqlConnectionStringBuilder`), so an env-file quoting mistake cannot corrupt it
@@ -86,7 +93,8 @@ or leak it into a log.
 1. Dispatched manually (`workflow_dispatch` with `confirm=deploy`) after the PR is merged and its CI is
    green. A merge to `main` never deploys by itself.
 2. Builds and pushes the API image and the web image to GHCR, tagged with the commit SHA.
-3. Writes `.env` from the environment's secrets and variables.
+3. Writes `.env` from the environment's secrets and variables, including the optional
+   `Platform__Entitlements__*` keys when configured for F1.
 4. Copies `.env` (mode 600) and `docker-compose.yml` to `/opt/convenciones` on the droplet, keeping the
    previous `.env` for rollback.
 5. Logs the droplet into GHCR with the job's short-lived token.

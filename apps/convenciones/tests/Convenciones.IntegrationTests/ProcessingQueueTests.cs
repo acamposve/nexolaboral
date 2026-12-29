@@ -5,7 +5,9 @@ using System.Threading;
 using System.Threading.Tasks;
 using Convenciones.Worker;
 using Convenciones.Worker.Extraction;
+using Convenciones.Worker.Platform;
 using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
 using Npgsql;
 using Shouldly;
 using Xunit;
@@ -323,7 +325,8 @@ public sealed class ProcessingQueueTests(PostgresFixture fixture) : IAsyncLifeti
             new DeletedDocumentStage(),
             new WorkerHeartbeat(fixture.ConnectionString),
             options,
-            new SignalLogger(signal));
+            new SignalLogger(signal),
+            WorkerGateStubs.AllowAll);
 
         await worker.StartAsync(CancellationToken.None);
         await signal.Task.WaitAsync(TimeSpan.FromSeconds(10));
@@ -335,6 +338,58 @@ public sealed class ProcessingQueueTests(PostgresFixture fixture) : IAsyncLifeti
             $"select status::text || ':' || (finished_at is not null)::text " +
             $"from platform.processing_attempt where run_id = '{runId}'"))
             .ShouldBe("Cancelled:true");
+    }
+
+    [Fact]
+    public async Task Worker_gate_denial_does_not_claim_or_start_processing()
+    {
+        var (runId, _) = await CreateRunAsync();
+        var options = new WorkerOptions
+        {
+            Enabled = true,
+            PollIntervalSeconds = 1,
+            LeaseSeconds = 60,
+            MaxAttempts = 3,
+            BackoffSeconds = [0],
+            DeadlineUtc = DateTimeOffset.UtcNow.AddMinutes(1),
+            HealthFile = Path.Combine(Path.GetTempPath(), $"worker-{Guid.NewGuid():N}.ready"),
+        };
+        var queue = new ProcessingQueue(fixture.ConnectionString, options);
+        var signal = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var worker = new ProcessingWorker(
+            queue,
+            new DeletedDocumentStage(),
+            new WorkerHeartbeat(fixture.ConnectionString),
+            options,
+            NullLogger<ProcessingWorker>.Instance,
+            new SignalingDenyGate(signal));
+
+        await worker.StartAsync(CancellationToken.None);
+        await signal.Task.WaitAsync(TimeSpan.FromSeconds(10));
+        await worker.StopAsync(CancellationToken.None);
+
+        (await ScalarAsync($"select status::text from platform.processing_run where id = '{runId}'"))
+            .ShouldBe("Queued");
+        (await ScalarAsync(
+            $"select count(*) from platform.processing_attempt where run_id = '{runId}'"))
+            .ShouldBe("0");
+        (await ScalarAsync(
+            $"select count(*) from platform.audit_entry where entity_id = '{runId}' " +
+            $"and action = 'processing.started'"))
+            .ShouldBe("0");
+    }
+
+    private sealed class SignalingDenyGate(TaskCompletionSource signal) : IWorkerEntitlementGate
+    {
+        public Task<WorkerGateResult> EvaluateAsync(CancellationToken cancellationToken)
+        {
+            signal.TrySetResult();
+            return Task.FromResult(new WorkerGateResult(
+                false,
+                "kill_switch_active",
+                "kill_switch",
+                "test-deny"));
+        }
     }
 
     private sealed class DeletedDocumentStage : IProcessingStage

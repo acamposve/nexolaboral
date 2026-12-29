@@ -72,6 +72,15 @@
     <PackageVersion Include="Microsoft.Extensions.Hosting" Version="10.0.14" />
   </ItemGroup>
 
+  <ItemGroup Label="Security audit remediation">
+    <!-- GHSA-jhxf-6qff-p2jg (CVE-2026-128145): Microsoft.IdentityModel.Tokens 8.19.2 brings
+         10.0.2 transitively; 10.0.16 is the first patched 10.x version. -->
+    <PackageVersion Include="Microsoft.Bcl.Cryptography" Version="10.0.16" />
+    <!-- GHSA-r5w3-c3gf-w53h: Aspire.Hosting.AppHost brings YamlDotNet 18.1.0 transitively;
+         18.1.2 is the first patched version. -->
+    <PackageVersion Include="YamlDotNet" Version="18.1.2" />
+  </ItemGroup>
+
   <ItemGroup Label="Spreadsheets">
     <!-- Review templates: reviewers annotate .xlsx, the converter emits the JSON submission format.
          Microsoft's Open XML SDK, MIT, no Office installation required at build or run time. -->
