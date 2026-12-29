@@ -46,6 +46,8 @@ public static class TenancyServiceCollectionExtensions
                 enabled: string.Equals(section["Enabled"], "true", StringComparison.OrdinalIgnoreCase));
         });
         services.AddSingleton<PlatformServiceTokenProvider>();
+        services.AddSingleton<IPlatformServiceTokenProvider>(serviceProvider =>
+            serviceProvider.GetRequiredService<PlatformServiceTokenProvider>());
         services.AddSingleton<PlatformEntitlementClientPool>();
         services.AddSingleton<IPlatformEntitlementGate, PlatformEntitlementGate>();
         services.AddSingleton<ICommandEntitlementGuard>(serviceProvider =>
