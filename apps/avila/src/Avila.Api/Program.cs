@@ -117,6 +117,7 @@ app.UseWhen(
         branch.UseAvilaSessionAuthentication();
         branch.UseTenantUnitOfWork();
         branch.UseTenantWriteGuard();
+        branch.UseCommandEntitlementGuard();
     });
 
 app.MapHealthChecks("/health", new HealthCheckOptions
