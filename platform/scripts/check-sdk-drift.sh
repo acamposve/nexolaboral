@@ -33,7 +33,8 @@ sdk/typescript/package.json"
 
 compute_manifest() {
     for file in $CONTRACT_FILES; do
-        hash=$(sha256sum "$ROOT_DIR/$file" | cut -d' ' -f1)
+        # Normalize CRLF -> LF so checksums are identical on Windows checkouts and Linux CI.
+        hash=$(tr -d '\r' < "$ROOT_DIR/$file" | sha256sum | cut -d' ' -f1)
         printf '%s  %s\n' "$hash" "$file"
     done
 }
