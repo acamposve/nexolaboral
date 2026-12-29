@@ -48,15 +48,18 @@ public sealed class TenantJobRunner : ITenantJobRunner
     private readonly IUnitOfWorkFactory _factory;
     private readonly string _connectionString;
     private readonly TenantAccessGuard _accessGuard;
+    private readonly ITenantJobEntitlementGate _entitlementGate;
 
     public TenantJobRunner(
         IUnitOfWorkFactory factory,
         string connectionString,
-        TenantAccessGuard? accessGuard = null)
+        TenantAccessGuard? accessGuard = null,
+        ITenantJobEntitlementGate? entitlementGate = null)
     {
         _factory = factory;
         _connectionString = connectionString;
         _accessGuard = accessGuard ?? new TenantAccessGuard();
+        _entitlementGate = entitlementGate ?? DisabledTenantJobEntitlementGate.Instance;
     }
 
     public Task RunAsync(
@@ -84,6 +87,23 @@ public sealed class TenantJobRunner : ITenantJobRunner
     {
         try
         {
+            // Optional F1 platform gate: disabled by default (allow). When enabled, the
+            // capability mapped from the job is evaluated before any connection or write;
+            // denial, kill switch or incomplete configuration fails closed and the job does
+            // not run.
+            var capability = OutboxCapabilityMap.Resolve(job);
+            if (capability is not null)
+            {
+                var gateResult = await _entitlementGate.EvaluateAsync(
+                    tenantId,
+                    capability,
+                    cancellationToken: cancellationToken);
+                if (!gateResult.Allowed)
+                {
+                    throw new JobEntitlementDeniedException(capability, gateResult);
+                }
+            }
+
             await using var unitOfWork = await _factory.BeginAsync(
                 _connectionString,
                 tenantId,
