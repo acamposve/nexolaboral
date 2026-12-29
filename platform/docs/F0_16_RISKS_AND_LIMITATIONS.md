@@ -35,17 +35,24 @@ Entorno: Windows 11, .NET SDK 10.0.405, Node 26.15.0, Docker 29.10.2.
 
 ## Pendientes y riesgos aceptados
 
-1. **El ensayo `dry_run` del workflow `sdk-release.yml` no se ha ejecutado todavía.** Requiere
-   que el owner cree el environment `sdk-release` en la UI de GitHub (no automatizable desde
-   aquí) y dispare el `workflow_dispatch`; los criterios de salida están en
-   `docs/SDK_RELEASE_AND_DRIFT.md` §7.2.
+1. **~~El ensayo `dry_run` del workflow `sdk-release.yml` no se ha ejecutado todavía.~~**
+   **RESUELTO (2026-12-29, PR #20):** ensayo real ejecutado (run
+   [52546981667](https://github.com/acamposve/nexolaboral-platform/actions/runs/52546981667)):
+   `validate`/`pack-dotnet`/`pack-typescript` en verde, cero pasos de publicación, artefactos
+   `.nupkg`/`.tgz` verificados. El ensayo destapó 4 defectos del workflow + 1 del paquete npm
+   (`private: true`), todos corregidos en PR #20 (`docs/SDK_RELEASE_AND_DRIFT.md` §7.5).
 2. **Permisos de `GITHUB_TOKEN` sin verificar en vivo.** El preflight documenta verificar
    "Read and write packages"; si el repo usa permisos de solo-lectura por defecto, el primer
    intento de publicación fallará (fail-closed) y requerirá ajuste en Settings o
-   `permissions: packages: write` en el workflow.
+   `permissions: packages: write` en el workflow. **Sigue pendiente hasta el primer tag real.**
 3. **Smoke de stage sigue sin ejecutarse** (P1–P9 sin cambios; sin acceso al droplet).
 4. **Migración a monorepo no comienza**: el checklist M1–M8 es precondición, no ejecución; el
    primer `git filter-repo` requiere decisión explícita del owner con la tabla completa.
+   **Auditoría M1–M8 ejecutada (PR #20):** M2/M3/M6 en verde; M1/M4/M7/M8 en amarillo
+   (`git pull --ff-only` en las 3 apps, escaneo gitleaks de historial pendiente de CI, copias
+   vendoreadas, 3 issues abiertos en convencion-aspire-ai); **M5 en rojo** (`git-filter-repo`
+   no instalado en la máquina). Detalle en
+   `docs/MONOREPO_AND_SINGLE_DROPLET_ROADMAP.md` §Checklist.
 5. **Riesgos heredados sin cambios.** Tokens puente de vida corta, rate limiting en memoria,
    `platform.tenants` global sin RLS, drift de copias vendoreadas verificado manualmente y demás
    pendientes siguen documentados en F0.3/F0.11/F0.12/F0.13/F0.14/F0.15.
