@@ -104,17 +104,26 @@ Migración por app (un PR por repo, **en el repo de la app**; ver roadmap §Fase
 
 | Versión | Tag | Fecha | Cambios | Consumidores sincronizados |
 |---|---|---|---|---|
-| 1.0.0 | `sdk-v1.0.0` (**pendiente de etiquetar**) | 2026-12-29 | Contrato base de `c0cd888`; empaquetado habilitado en PR #17; preflight cerrado en PR #20 | pendiente: convencion-aspire-ai, avila-erp, bp-laboral |
+| 1.0.0 | `sdk-v1.0.0` (**PUBLISHED**) | 2026-12-29 | Contrato base de `c0cd888`; empaquetado habilitado en PR #17; preflight cerrado en PR #20; scope npm corregido en PR #23 | pendiente: convencion-aspire-ai, avila-erp, bp-laboral |
 
-**Estado verificado post-PR #21 (2026-12-29):** el release **no se ha ejecutado todavía**. No
-existe el tag `sdk-v1.0.0` (ni local ni en `origin`), no hay run de `sdk-release.yml` por push
-de tag, no hay GitHub release y no hay paquete publicado en GitHub Packages (API de packages
-sin resultados accesibles con el token actual). El único run exitoso del workflow es el ensayo
-`dry_run` del PR #20 (run 52546981667). El release queda a la espera de la acción manual del
-owner desde `main` actualizada (§7.4). El environment `sdk-release` existe y su regla visible
-restringe deployments a ramas protegidas; no se observan required reviewers. La API de permisos
-Actions devuelve 403 con el token de auditoría, así que los permisos de política de repo/org no
-se pudieron verificar.
+**Estado verificado — PUBLISHED (2026-12-29, run
+[52583843871](https://github.com/acamposve/nexolaboral-platform/actions/runs/52583843871)):**
+el release `sdk-v1.0.0` está publicado con ambos paquetes:
+
+- **NuGet:** `NexoLaboral.Entitlements.Client 1.0.0` en
+  `https://nuget.pkg.github.com/acamposve/index.json`. Publicado en el primer intento (run
+  52571949586); el re-run lo confirmó con `--skip-duplicate` ("Version 1.0.0 ... has already
+  been pushed", no-op seguro).
+- **npm:** `@acamposve/entitlements-client@1.0.0` publicado en el run 52583843871 (log
+  `+ @acamposve/entitlements-client@1.0.0`); el scope `@nexolaboral` del primer intento nunca
+  llegó a publicarse (403 `owner not found` antes de subir nada).
+- **GitHub release:** [sdk-v1.0.0](https://github.com/acamposve/nexolaboral-platform/releases/tag/sdk-v1.0.0)
+  con ambos assets adjuntos (`NexoLaboral.Entitlements.Client.1.0.0.nupkg`,
+  `acamposve-entitlements-client-1.0.0.tgz`), creada por `github-actions[bot]`.
+- Los 6 jobs del run en success; environment `sdk-release` aprobado por el owner.
+
+Consumidores: las tres apps siguen con copia vendoreada; la migración a `PackageReference`
+`1.0.0` es el paso inmediato (plan en `docs/F0_21_RISKS_AND_LIMITATIONS.md`).
 
 ## 7. Preflight del primer release (`sdk-v1.0.0`)
 
