@@ -18,6 +18,17 @@ El cliente de entitlements está **vendoreado** (no referenciado por paquete) de
   archivo es byte a byte idéntico al original (verificado con `diff` contra
   `git show c0cd888:...`). La procedencia está documentada en la cabecera del archivo.
 
+**Compatibilidad con el SDK versionado (fase intermedia del roadmap):** `nexolaboral-platform`
+publica el SDK como paquete NuGet `NexoLaboral.Entitlements.Client` en GitHub Packages a partir
+de la versión `1.0.0` (PR #17, tag `sdk-v1.0.0`; ver `docs/SDK_RELEASE_AND_DRIFT.md` allí). La
+copia vendoreada de Ávila corresponde exactamente al contrato de esa versión `1.0.0`: mismo
+cuerpo byte a byte, misma semántica de caché (≤ 60 s), fail-closed y kill switch no cacheado.
+Mientras la copia vendoreada esté vigente, la compatibilidad se verifica comparándola contra el
+blob del commit declarado en su cabecera; al migrar a paquete (un PR futuro en este repo), la
+referencia se fijará a `1.0.0` sin rangos flotantes y el drift quedará cubierto por el job
+`sdk-drift` de la plataforma. No se reescribe el código vendoreado salvo bug demostrable; un
+cambio así exigiría re-vendorear y bump de versión en la plataforma.
+
 Contrato de referencia: `docs/SDK_INTEGRATION_CONTRACT.md` en `nexolaboral-platform`
 (TTL de caché ≤ 60 s, fail-closed, kill switches nunca cacheados, `X-Correlation-ID`
 propagado). Patrón validado previamente en `convencion-aspire-ai` (PR #175) y
@@ -122,6 +133,14 @@ worker (R2-12) tenga un punto de aplicación concreto sin cambiar el contrato de
 - `tests/Avila.ProductionTests/JobEntitlementGateTests.cs` (3 pruebas): gate desactivado
   permite (comportamiento previo), denegación del gate aborta el job antes de abrir la UoW,
   y tipos de job sin mapear no se evalúan.
+- `tests/Avila.ProductionTests/CommandEntitlementGuardDiTests.cs` (3 pruebas): resolución DI
+  real de `ICommandEntitlementGuard` vía `AddAvilaPlatformEntitlements` — con
+  `Enabled=true` el contenedor registra y usa `PlatformCommandEntitlementGuard` (fail-closed
+  ante plataforma inaccesible, nunca el guard permisivo); con `Enabled=false` y sin
+  configuración se resuelve `DisabledCommandEntitlementGuard` (único caso con comportamiento
+  previo a F1). Cubre el pendiente de DI registrado en
+  `nexolaboral-platform/docs/F0_13_RISKS_AND_LIMITATIONS.md` (riesgo 3) y respaldado por el
+  paso 6.3 del runbook de smoke de stage.
 
 ## 7. Riesgos y pendientes
 
