@@ -69,8 +69,9 @@ jobs:
       - name: Pack (Release, deterministic)
         # -p:PackageOutputPath (not -o): the CLI turns -o into a positional
         # PackageOutputPath=... argument that MSBuild 10 on Linux mis-parses as a
-        # second project (MSB1008).
-        run: dotnet pack sdk/dotnet/NexoLaboral.Entitlements.Client/NexoLaboral.Entitlements.Client.csproj -c Release --no-build -p:ContinuousIntegrationBuild=true -p:PackageOutputPath=dist/dotnet
+        # second project (MSB1008). The path must be absolute: MSBuild resolves a
+        # relative PackageOutputPath against the project directory, not the cwd.
+        run: dotnet pack sdk/dotnet/NexoLaboral.Entitlements.Client/NexoLaboral.Entitlements.Client.csproj -c Release --no-build -p:ContinuousIntegrationBuild=true -p:PackageOutputPath="$GITHUB_WORKSPACE/dist/dotnet"
       - uses: actions/upload-artifact@v4
         with:
           name: nuget-package
