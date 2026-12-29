@@ -62,8 +62,8 @@ public sealed class PlatformCommandEntitlementGuard(
 }
 
 /// <summary>
-/// Explicit fail-closed guard used when the platform integration is not configured. It never
-/// calls the platform and never allows a command.
+/// Explicit fail-closed guard used when the platform integration is enabled but the platform
+/// itself denies, errors or is in kill switch. It never allows a command on failure.
 /// </summary>
 public sealed class FailClosedCommandEntitlementGuard : ICommandEntitlementGuard
 {
@@ -78,5 +78,27 @@ public sealed class FailClosedCommandEntitlementGuard : ICommandEntitlementGuard
             false,
             "platform_gate_not_configured",
             "fail_closed",
+            correlationId ?? $"avila-guard-{Guid.NewGuid():N}"));
+}
+
+/// <summary>
+/// Explicit allow guard used when the platform integration is disabled (no stage token yet).
+/// It preserves the pre-F1 behaviour: commands are not evaluated against the platform and the
+/// existing authorization rules apply. The platform guard replaces it only when
+/// Platform:Entitlements:Enabled=true.
+/// </summary>
+public sealed class DisabledCommandEntitlementGuard : ICommandEntitlementGuard
+{
+    public static readonly DisabledCommandEntitlementGuard Instance = new();
+
+    public Task<CommandGuardResult> EvaluateAsync(
+        Guid tenantId,
+        string capabilityKey,
+        string? correlationId = null,
+        CancellationToken cancellationToken = default) =>
+        Task.FromResult(new CommandGuardResult(
+            true,
+            "platform_entitlements_disabled",
+            "disabled",
             correlationId ?? $"avila-guard-{Guid.NewGuid():N}"));
 }

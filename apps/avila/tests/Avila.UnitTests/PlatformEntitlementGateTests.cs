@@ -274,16 +274,16 @@ public sealed class PlatformEntitlementGateTests
     }
 
     [Fact]
-    public async Task Disabled_guard_denies_without_calling_the_platform()
+    public async Task Disabled_guard_allows_and_preserves_existing_behaviour()
     {
         using var handler = new StubHandler(_ => Decision(true, "allowed", "effective"));
-        var result = await FailClosedCommandEntitlementGuard.Instance.EvaluateAsync(
+        var result = await DisabledCommandEntitlementGuard.Instance.EvaluateAsync(
             Guid.NewGuid(),
             Capability);
 
-        Assert.False(result.Allowed);
-        Assert.Equal("platform_gate_not_configured", result.Reason);
-        Assert.Equal("fail_closed", result.Source);
+        Assert.True(result.Allowed);
+        Assert.Equal("platform_entitlements_disabled", result.Reason);
+        Assert.Equal("disabled", result.Source);
         Assert.Equal(0, handler.Requests);
     }
 

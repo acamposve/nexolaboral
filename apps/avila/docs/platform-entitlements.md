@@ -57,8 +57,9 @@ propagado). Patrón validado previamente en `convencion-aspire-ai` (PR #175) y
 }
 ```
 
-- `Enabled=false` (por defecto): el gate responde denegado sin llamar a la plataforma y el
-  middleware de comandos es un no-op; el runner de jobs conserva su comportamiento previo.
+- `Enabled=false` (por defecto): el gate responde denegado sin llamar a la plataforma, el
+  middleware de comandos usa el guard explícito `DisabledCommandEntitlementGuard` (permite y
+  preserva el comportamiento previo) y el runner de jobs conserva su comportamiento previo.
 - `Enabled=true` exige `BaseUrl` http(s), `AppKey` y una fuente de token
   (`ServiceToken` o `ServiceTokenFile`). `PlatformEntitlementsPolicy.Validate` falla el
   arranque si la configuración habilitada está incompleta.

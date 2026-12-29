@@ -59,7 +59,7 @@ public static class TenancyServiceCollectionExtensions
                 return new PlatformCommandEntitlementGuard(gate, "avila");
             }
 
-            return FailClosedCommandEntitlementGuard.Instance;
+            return DisabledCommandEntitlementGuard.Instance;
         });
         return services;
     }
