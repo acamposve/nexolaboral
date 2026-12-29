@@ -35,8 +35,8 @@ semántica o en la forma de `EntitlementDecision` es **breaking** ⇒ versión m
   corresponde a la versión de la API (`/v1`).
 - **Una línea de versión compartida:** el `.csproj` (`<Version>`) y el `package.json`
   (`"version"`) deben coincidir; el drift check lo verifica en cada PR.
-- **Un tag por release:** `sdk-v<semver>` en `nexolaboral-platform` dispara el workflow de
-  publicación (futuro `release-sdk.yml`): construye, testea (mismos jobs SDK de CI), empaqueta y
+- **Un tag por release:** `sdk-v<semver>` en `nexolaboral-platform` dispara
+  `.github/workflows/sdk-release.yml`: construye, testea (mismos jobs SDK de CI), empaqueta y
   publica en GitHub Packages. Sin publicación local.
 - **Procedencia:** `ContinuousIntegrationBuild` + `Deterministic` + `PublishRepositoryUrl` en el
   csproj; `files`/`publishConfig` en el package.json. La atestación de build (provenance) se
@@ -106,31 +106,35 @@ Migración por app (un PR por repo, **en el repo de la app**; ver roadmap §Fase
 |---|---|---|---|---|
 | 1.0.0 | `sdk-v1.0.0` (**pendiente de etiquetar**) | 2026-12-29 | Contrato base de `c0cd888`; empaquetado habilitado en PR #17; preflight cerrado en PR #20 | pendiente: convencion-aspire-ai, avila-erp, bp-laboral |
 
-**Estado verificado post-PR #20 (2026-12-29):** el release **no se ha ejecutado todavía**. No
+**Estado verificado post-PR #21 (2026-12-29):** el release **no se ha ejecutado todavía**. No
 existe el tag `sdk-v1.0.0` (ni local ni en `origin`), no hay run de `sdk-release.yml` por push
 de tag, no hay GitHub release y no hay paquete publicado en GitHub Packages (API de packages
 sin resultados accesibles con el token actual). El único run exitoso del workflow es el ensayo
 `dry_run` del PR #20 (run 52546981667). El release queda a la espera de la acción manual del
-owner: `git tag sdk-v1.0.0 && git push origin sdk-v1.0.0` desde `main` actualizada, y aprobar el
-environment `sdk-release` cuando los jobs de publicación queden en espera (§7.4).
+owner desde `main` actualizada (§7.4). El environment `sdk-release` existe y su regla visible
+restringe deployments a ramas protegidas; no se observan required reviewers. La API de permisos
+Actions devuelve 403 con el token de auditoría, así que los permisos de política de repo/org no
+se pudieron verificar.
 
 ## 7. Preflight del primer release (`sdk-v1.0.0`)
 
-Pasos exactos, en orden. Nada publica sin aprobación: el workflow exige el environment
-`sdk-release` para publicar, y el ensayo `dry_run` es obligatorio antes del primer tag.
+Pasos exactos, en orden. El ensayo `dry_run` no publica. Antes del primer tag, confirmar que la
+política del environment `sdk-release` admite deployments iniciados por tags `sdk-v*` y que la
+política Actions permite los scopes por job declarados abajo.
 
-### 7.1 Crear el environment `sdk-release` (una vez, en GitHub)
+### 7.1 Confirmar el environment `sdk-release` antes de etiquetar
 
-1. Repo `acamposve/nexolaboral-platform` → **Settings → Environments → New environment** →
-   nombre exacto `sdk-release`.
-2. **Required reviewers:** el owner (`acamposve`). Opcional: **Deployment branches** →
-   `main` only.
-3. Sin secretos propios: los jobs usan el `GITHUB_TOKEN` del run. Verificar en
-   **Settings → Actions → General → Workflow permissions** que `GITHUB_TOKEN` tenga
-   **Read and write packages** (o agregar `permissions: packages: write` al workflow antes del
-   primer tag).
-4. A partir de aquí, cualquier job con `environment: sdk-release` queda en espera hasta la
-   aprobación manual: un tag pusheado nunca publica solo (fail-closed).
+1. El environment `sdk-release` ya existe. Su regla visible permite deployments desde ramas
+   protegidas; no hay una regla de required reviewers visible en la respuesta de GitHub. Como el
+   release se inicia con un tag, el owner debe confirmar que la regla permite `sdk-v*`; no se
+   validó creando un tag.
+2. Los jobs `publish-dotnet` y `publish-typescript` declaran `packages: write`; `release`
+   declara `contents: write`. El resto del workflow conserva `contents: read` como permiso
+   global mínimo.
+3. La lectura de **Settings → Actions → General → Workflow permissions** devuelve HTTP 403 para
+   el token de auditoría. El owner debe confirmar que la política del repo/org permite esos
+   permisos por job. No se debe etiquetar si la política limita los scopes o si el environment
+   no acepta tags `sdk-v*`.
 
 ### 7.2 Ensayo general con `workflow_dispatch` (`dry_run: true`)
 
@@ -185,8 +189,8 @@ gh run download <run-id> --repo acamposve/nexolaboral-platform \
 
 ```bash
 git tag sdk-v1.0.0 && git push origin sdk-v1.0.0
-# El workflow corre en modo publicación: los jobs de publish quedan en espera del
-# environment sdk-release; el owner aprueba y la publicación ocurre.
+# El workflow valida y empaqueta; los jobs de publicación usan sdk-release y los scopes
+# explícitos del workflow. No se observan required reviewers en el environment actual.
 # Verificar después: paquete visible en github.com/acamposve?tab=packages y release con
 # nupkg+tgz adjuntos; actualizar §6 (registro de releases) en el mismo PR de seguimiento.
 ```
