@@ -269,9 +269,32 @@ los 4 clones en `C:\projects`):
 | M7 | n/a (fuente del SDK) | copia vendoreada @ `c0cd888` (PR #175 mergeado) | copia vendoreada (PR #103 mergeado) | copia vendoreada (PR #53 mergeado) | 🟡 las 3 apps siguen vendoreando; migración a paquete = fase intermedia |
 | M8 | ✅ sin issues abiertos | ❌ 3 issues abiertos (#137, #52, #47) | ✅ sin issues abiertos | ✅ sin issues abiertos | 🟡 cerrar/migrar issues de convencion-aspire-ai antes de archivar |
 
+**Alternativa para M5 sin instalar nada en la máquina Windows (2026-12-29, PR #21):** el
+bloqueo de M5 es sólo de entorno local; `git-filter-repo` no necesita instalarse en el host si
+se ejecuta de cualquiera de estas formas equivalentes (eligiendo **una** y documentándola en el
+PR de importación):
+
+1. **Contenedor efímero (recomendada):** `docker run --rm -v <repo>:/work -w /work
+   ghcr.io/newren/git-filter-repo:latest --analyze` (y `--replace-text`/`--path` según el plan
+   de importación). El contenedor monta un clon desechable, no deja rastro en la máquina y la
+   versión queda fija por digest. Requiere Docker Desktop (ya presente: 29.10.2) y ejecutarlo
+   **sólo** sobre un clon desechable, nunca sobre el clon de trabajo.
+2. **Job efímero de CI:** un workflow `workflow_dispatch` en un repo desechable (o un job
+   manual en este repo, gated a `environment: sdk-release`) que clona el repo origen, corre
+   `pip install git-filter-repo` + el filtro y sube el resultado como artefacto. Ventaja: queda
+   auditado en el run; inconveniente: el repo importado se descarga como artefacto, no como
+   push directo.
+3. **Host Fedora:** si la migración se ejecuta desde el host Linux en lugar de la máquina
+   Windows, `sudo dnf install git-filter-repo` (paquete oficial de Fedora, versión mantenida) y
+   se ejecuta allí sobre el clon desechable.
+
+En cualquiera de las tres vías, la regla no cambia: **ningún `git filter-repo` se ejecuta hasta
+que M1–M8 esté 100% verde** (hoy M5 sigue en rojo por definición y M4/M7/M8 en amarillo) y haya
+decisión explícita del owner con la tabla completa delante. La ejecución en contenedor/CI es la
+alternativa documentada, no una autorización: el bloqueo de la tabla M se mantiene hasta que el
+owner lo levante explícitamente.
+
 Reglas durante la migración: un repo por vez en el orden propuesto, un PR de importación por
-repo con su matriz en verde, y congelar merges del repo origen (branch protection en modo
-lectura) desde el paso 1 hasta el archivado.
 
 ### Plan de un solo droplet (precondiciones extendidas P1–P9 + D1–D3)
 

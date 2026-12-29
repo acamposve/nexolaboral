@@ -104,7 +104,15 @@ Migración por app (un PR por repo, **en el repo de la app**; ver roadmap §Fase
 
 | Versión | Tag | Fecha | Cambios | Consumidores sincronizados |
 |---|---|---|---|---|
-| 1.0.0 | `sdk-v1.0.0` (pendiente de publicar) | 2026-12-29 | Contrato base de `c0cd888`; empaquetado habilitado en PR #17 | pendiente: convencion-aspire-ai, avila-erp, bp-laboral |
+| 1.0.0 | `sdk-v1.0.0` (**pendiente de etiquetar**) | 2026-12-29 | Contrato base de `c0cd888`; empaquetado habilitado en PR #17; preflight cerrado en PR #20 | pendiente: convencion-aspire-ai, avila-erp, bp-laboral |
+
+**Estado verificado post-PR #20 (2026-12-29):** el release **no se ha ejecutado todavía**. No
+existe el tag `sdk-v1.0.0` (ni local ni en `origin`), no hay run de `sdk-release.yml` por push
+de tag, no hay GitHub release y no hay paquete publicado en GitHub Packages (API de packages
+sin resultados accesibles con el token actual). El único run exitoso del workflow es el ensayo
+`dry_run` del PR #20 (run 52546981667). El release queda a la espera de la acción manual del
+owner: `git tag sdk-v1.0.0 && git push origin sdk-v1.0.0` desde `main` actualizada, y aprobar el
+environment `sdk-release` cuando los jobs de publicación queden en espera (§7.4).
 
 ## 7. Preflight del primer release (`sdk-v1.0.0`)
 
