@@ -173,8 +173,10 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
+          # download-artifact (without `name`) restores each artifact into its
+          # own subdirectory: dist/nuget-package/ and dist/npm-tarball/.
           gh release create "$GITHUB_REF_NAME" \
             --repo "$GITHUB_REPOSITORY" \
             --title "SDK $GITHUB_REF_NAME" \
             --notes "SDK release $GITHUB_REF_NAME (docs/SDK_RELEASE_AND_DRIFT.md)." \
-            dist/dotnet/*.nupkg dist/typescript/*.tgz
+            dist/nuget-package/*.nupkg dist/npm-tarball/*.tgz

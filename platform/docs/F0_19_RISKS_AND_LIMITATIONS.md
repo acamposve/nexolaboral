@@ -96,7 +96,7 @@ rotación y decisión de remediación antes de cualquier importación histórica
 Las tres apps siguen consumiendo copias vendoreadas, no paquetes publicados. Plan por app,
 mediante PR en el repo consumidor y sin cambios desde este PR:
 
-1. Confirmar el release `1.0.0` y fijar `NexoLaboral.Entitlements.Client` / `@nexolaboral/entitlements-client`
+1. Confirmar el release `1.0.0` y fijar `NexoLaboral.Entitlements.Client` / `@acamposve/entitlements-client`
    a versión exacta `1.0.0` desde GitHub Packages.
 2. Retirar la copia vendoreada y su cabecera de procedencia; actualizar imports/usings.
 3. Conservar los tests propios del gate/guard y verificarlos contra el paquete.

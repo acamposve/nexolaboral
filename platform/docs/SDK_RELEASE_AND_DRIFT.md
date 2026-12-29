@@ -16,7 +16,7 @@ entre `nexolaboral-platform` y las tres apps, y cómo enlaza con la convergencia
 | SDK | Fuentes | Paquete | Registro |
 |---|---|---|---|
 | .NET | `sdk/dotnet/NexoLaboral.Entitlements.Client/` | `NexoLaboral.Entitlements.Client` | GitHub Packages (NuGet) de `acamposve` |
-| TypeScript | `sdk/typescript/entitlements-client.ts` | `@nexolaboral/entitlements-client` | GitHub Packages (npm) |
+| TypeScript | `sdk/typescript/entitlements-client.ts` | `@acamposve/entitlements-client` | GitHub Packages (npm) |
 
 La superficie de contrato la definen estos archivos (los que checksuma el drift check):
 
