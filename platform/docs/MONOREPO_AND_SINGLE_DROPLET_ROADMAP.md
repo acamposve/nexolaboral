@@ -255,6 +255,20 @@ owner. Verificación por repo origen (los cuatro), en el orden de importación p
 | M7 | Copias vendoreadas del SDK migradas a paquete (fase intermedia cerrada) o plan de re-vendoreo post-importación | `docs/SDK_RELEASE_AND_DRIFT.md` §4/§6 | Apps |
 | M8 | Issues y PRs abiertos cerrados o migrados; repo listo para archivar en modo lectura | `gh issue list --repo <repo> --state open` vacío | Todos |
 
+Resultado de la auditoría automatizada (2026-12-29, PR #20; escaneo local de sólo lectura sobre
+los 4 clones en `C:\projects`):
+
+| # | nexolaboral-platform | convencion-aspire-ai | bp-laboral | avila-erp | Estado |
+|---|---|---|---|---|---|
+| M1 | ✅ limpio, main sincronizada | ✅ limpio; `main` 1 commit detrás (`#175`, gate integrado) | ✅ limpio; `main` 8 commits detrás (`#103` mergeado) | ✅ limpio; `main` 2 commits detrás (`#53` mergeado) | 🟡 `git pull --ff-only` pendiente en las 3 apps (sin cambios locales que impidan ff) |
+| M2 | ✅ sin PRs abiertos | ✅ sin PRs abiertos | ✅ sin PRs abiertos | ✅ sin PRs abiertos | 🟢 |
+| M3 | ✅ sin tags (primer `sdk-v1.0.0` pendiente de etiquetar) | ✅ sin tags | ✅ sin tags | ✅ sin tags | 🟢 inventario vacío y consistente |
+| M4 | 🟡 gitleaks no instalado en la máquina; escaneo local no ejecutable. Mitigado: `secret-scan` (gitleaks-action@v2) añadido al CI de plataforma en PR #20; avila-erp ya usa gitleaks-action@v2, bp-laboral y convencion-aspire-ai tienen jobs propios de secret scan en CI | ídem (CI verde) | ídem (CI verde) | ídem (CI verde) | 🟡 escaneo de historial completo pendiente de CI verde |
+| M5 | ❌ `git-filter-repo` no instalado en la máquina (ni pip disponible) | — | — | — | 🔴 instalar antes de la primera importación |
+| M6 | 2 workflows (`ci.yml`, `sdk-release.yml`) | 7 workflows (backup, ci, deploy, infrastructure, ops-probe, staging-exercise, staging-smoke) | 3 workflows (backend-quality, do-droplet-test-deploy, frontend-browser) | 2 workflows (ci.yml, codeql.yml) | 🟢 inventario completo; plan `app-<x>.yml` pendiente por app |
+| M7 | n/a (fuente del SDK) | copia vendoreada @ `c0cd888` (PR #175 mergeado) | copia vendoreada (PR #103 mergeado) | copia vendoreada (PR #53 mergeado) | 🟡 las 3 apps siguen vendoreando; migración a paquete = fase intermedia |
+| M8 | ✅ sin issues abiertos | ❌ 3 issues abiertos (#137, #52, #47) | ✅ sin issues abiertos | ✅ sin issues abiertos | 🟡 cerrar/migrar issues de convencion-aspire-ai antes de archivar |
+
 Reglas durante la migración: un repo por vez en el orden propuesto, un PR de importación por
 repo con su matriz en verde, y congelar merges del repo origen (branch protection en modo
 lectura) desde el paso 1 hasta el archivado.

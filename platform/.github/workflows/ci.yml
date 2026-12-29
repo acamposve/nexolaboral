@@ -170,3 +170,15 @@ jobs:
         run: bash deploy/stage-f1/validate-env.sh --self-test
       - name: Verify admin allowlist at the edge
         run: sh deploy/stage-f1/verify-admin-allowlist.sh
+
+  secret-scan:
+    name: Secret scan (gitleaks)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Secret scan
+        uses: gitleaks/gitleaks-action@v2
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

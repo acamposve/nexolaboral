@@ -126,6 +126,16 @@ Pasos exactos, en orden. Nada publica sin aprobación: el workflow exige el envi
 
 ### 7.2 Ensayo general con `workflow_dispatch` (`dry_run: true`)
 
+> **Ejecutado (2026-12-29, PR #20):** el ensayo real corrió en el run
+> [52546981667](https://github.com/acamposve/nexolaboral-platform/actions/runs/52546981667)
+> (`workflow_dispatch`, `dry_run: true`, rama `chore/sdk-dry-run-and-m1-m8-audit`): `validate`,
+> `pack-dotnet` y `pack-typescript` en verde; `publish-dotnet`, `publish-typescript` y `release`
+> **skipped** (ningún paso de publicación ejecutado). Artefactos verificados: `.nupkg`
+> (`Id=NexoLaboral.Entitlements.Client`, `Version=1.0.0`, `Repository` →
+> `acamposve/nexolaboral-platform`, `README.md` incluido, DLL `net10.0`) y `.tgz`
+> (`package/package.json` + `package/entitlements-client.ts`, nada fuera del allowlist `files`).
+> El ensayo destapó y corrigió 4 defectos del workflow (ver §7.5).
+
 ```bash
 # 1. Ensayo (dry_run es el default del input; no publica nada):
 gh workflow run sdk-release.yml --repo acamposve/nexolaboral-platform --ref main -f dry_run=true
@@ -176,3 +186,26 @@ git tag sdk-v1.0.0 && git push origin sdk-v1.0.0
 Si algo falla en la corrida real: borrar el tag (`git push origin :refs/tags/sdk-v1.0.0`),
 corregir y re-etiquetar; los paquetes ya publicados en GitHub Packages no se borran
 (inmutables), por eso el ensayo `dry_run` es obligatorio antes del primer tag.
+
+### 7.5 Defectos corregidos durante el ensayo (2026-12-29, PR #20)
+
+El primer ensayo real no llegó a ejecutarse: el workflow tenía 4 defectos que el ensayo
+`dry_run` destapó (exactamente su propósito). Todos corregidos en PR #20:
+
+1. **`environment:` a nivel de step** (HTTP 422 al disparar; GitHub Actions sólo lo acepta a
+   nivel de job). Los pasos de publicación viven ahora en jobs dedicados `publish-dotnet` /
+   `publish-typescript` con `environment: sdk-release`, gated a `push && !dry_run`; el job
+   `release` también lo lleva a nivel de job. Un dispatch manual nunca toca el environment.
+2. **Chequeo tag-vs-versión en `workflow_dispatch`:** comparaba `GITHUB_REF_NAME` (el nombre de
+   la rama en un dispatch) contra la versión del SDK ⇒ todo ensayo fallaba. Ahora corre sólo en
+   push de tags.
+3. **`dotnet build sdk/dotnet`** sin `.sln` en ese directorio (MSB1003): se construye el csproj
+   de tests explícitamente.
+4. **`dotnet pack -o`** en el runner ubuntu con .NET 10: el CLI convierte `-o` en un argumento
+   posicional `PackageOutputPath=...` que MSBuild mal-parsea como segundo proyecto (MSB1008);
+   y un `PackageOutputPath` relativo se resuelve contra el directorio del proyecto, no contra el
+   cwd. Solución: `-p:PackageOutputPath="$GITHUB_WORKSPACE/dist/dotnet"`.
+
+Adicionalmente, la validación de artefactos (§7.3) destapó que el `package.json` del SDK
+TypeScript llevaba `"private": true`, que habría hecho fallar `npm publish` en el release real;
+retirado en PR #20 con el manifiesto de drift regenerado.
