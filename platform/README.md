@@ -24,10 +24,13 @@ almacenamiento. No se introduce una dependencia activa de Supabase en este repos
 | [docs/AUDIT_STAGE.md](docs/AUDIT_STAGE.md) | Madurez de cada app para stage (LISTA / CONDICIONAL / BLOQUEADA) |
 | [docs/COMMON_EXTRACTION_MATRIX.md](docs/COMMON_EXTRACTION_MATRIX.md) | Inventario común, divergencias de esquema y riesgos de acoplamiento |
 | [docs/SINGLE_DROPLET_PLAN.md](docs/SINGLE_DROPLET_PLAN.md) | Propuesta de unificación en un solo droplet |
+| [docs/MONOREPO_AND_SINGLE_DROPLET_ROADMAP.md](docs/MONOREPO_AND_SINGLE_DROPLET_ROADMAP.md) | Roadmap de convergencia: SDK versionado → monorepo → un solo stack en el droplet |
+| [docs/F1_STAGE_SMOKE_RUNBOOK.md](docs/F1_STAGE_SMOKE_RUNBOOK.md) | Runbook de smoke F1 en stage: borde, correlación, kill switch y guards |
 | [docs/adr/](docs/adr/README.md) | ADR-001 identidad, ADR-002 tenancy/RLS, ADR-003 entitlements, ADR-004 almacenamiento/catálogos |
 | [docs/DB_ROLES.md](docs/DB_ROLES.md) | Roles PostgreSQL exactos: lectura, administración, append, auditoría e idempotencia |
 | [docs/OIDC_SESSION_CONTRACT.md](docs/OIDC_SESSION_CONTRACT.md) | Contrato propuesto de OIDC/BFF, sesión y reemplazo gradual de HMAC |
 | [docs/openapi/platform-api.v1.yaml](docs/openapi/platform-api.v1.yaml) | Contrato HTTP/OpenAPI del control plane |
+| [docs/F0_13_RISKS_AND_LIMITATIONS.md](docs/F0_13_RISKS_AND_LIMITATIONS.md) | Riesgos, matriz local y pendientes de F0.13 (cierre F1) |
 | [docs/F0_2_RISKS_AND_LIMITATIONS.md](docs/F0_2_RISKS_AND_LIMITATIONS.md) | Riesgos, límites y verificación de F0.2 |
 | [docs/F0_1_RISKS_AND_LIMITATIONS.md](docs/F0_1_RISKS_AND_LIMITATIONS.md) | Evidencia histórica de F0.1 |
 | [docs/F0_RISKS_AND_LIMITATIONS.md](docs/F0_RISKS_AND_LIMITATIONS.md) | Evidencia histórica de F0 |
