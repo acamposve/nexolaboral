@@ -1,7 +1,6 @@
 {
   "name": "@nexolaboral/entitlements-client",
   "version": "1.0.0",
-  "private": true,
   "type": "module",
   "description": "NexoLaboral Platform entitlements client (reference implementation). Fail-closed, kill-switch-aware, TTL <= 60s.",
   "main": "entitlements-client.ts",
