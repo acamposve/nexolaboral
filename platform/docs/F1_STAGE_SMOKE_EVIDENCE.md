@@ -139,9 +139,10 @@ corrida real (log sanitizado) y adjuntarla al PR de admisión de F1
   SSH al droplet, `deploy/.env` real, stack sano, provisionamiento de tenant/capability/tokens,
   worker de Convenciones desplegado, imagen de Ávila y ventana coordinada para el kill switch
   global `*`. Este PR no cambia su estado.
-- **Test pendiente de DI en `avila-erp`:** ningún test resuelve `ICommandEntitlementGuard` desde
-  el contenedor con `Enabled=true` y afirma que el guard activo es
-  `PlatformCommandEntitlementGuard` (no `DisabledCommandEntitlementGuard`, que sólo corresponde a
-  `Enabled=false`). Debe agregarse en un PR de `avila-erp`; el paso 6.3 del runbook lo cubre en
-  stage mientras tanto. Ver `docs/F0_13_RISKS_AND_LIMITATIONS.md` riesgo 3 y
-  `docs/F0_14_RISKS_AND_LIMITATIONS.md`.
+- **Test pendiente de DI en `avila-erp`:** ~~ningún test resuelve `ICommandEntitlementGuard` desde
+  el contenedor con `Enabled=true`~~ **RESUELTO (2026-12-29):** [avila-erp PR #53](https://github.com/acamposve/avila-erp/pull/53)
+  agrega `tests/Avila.ProductionTests/CommandEntitlementGuardDiTests.cs` (3 pruebas): con
+  `Enabled=true` el contenedor resuelve `PlatformCommandEntitlementGuard` (fail-closed, nunca el
+  guard permisivo); con `Enabled=false` y sin configuración resuelve
+  `DisabledCommandEntitlementGuard`. CI y CodeQL en verde en el PR. El paso 6.3 del runbook sigue
+  siendo la verificación en stage. Ver `docs/F0_15_RISKS_AND_LIMITATIONS.md`.

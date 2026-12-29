@@ -112,14 +112,23 @@ aislamiento de datos y de ownership.
 
 ```text
 nexolaboral/
-  platform/            # hoy nexolaboral-platform (api, dashboard, db, docs, adr)
-  sdk/dotnet/  sdk/typescript/
-  apps/avila/          # hoy avila-erp
-  apps/bplaboral/      # hoy bp-laboral
-  apps/convenciones/   # hoy convencion-aspire-ai
-  deploy/stage/        # un compose + Caddyfile para todo el droplet
-  .github/workflows/   # un workflow por componente con path filters
+  platform/
+    api/                 # hoy src/platform-api
+    dashboard/           # hoy src/dashboard
+    db/                  # hoy db/ (migraciones, roles, seeds)
+    docs/                # hoy docs/ y docs/adr/
+  packages/
+    sdk-dotnet/          # hoy sdk/dotnet (paquete NexoLaboral.Entitlements.Client)
+    sdk-ts/              # hoy sdk/typescript (@nexolaboral/entitlements-client)
+  apps/
+    convenciones/        # hoy convencion-aspire-ai
+    bp-laboral/          # hoy bp-laboral
+    avila-erp/           # hoy avila-erp
+  infra/
+    compose/             # hoy deploy/ (compose.stage.yml, Caddyfile.stage, stage-f1/)
+  .github/workflows/     # un workflow por componente con path filters
   CODEOWNERS
+  CONSTITUTION.md        # raíz: constitución, ADRs y DB_ROLES en docs/ raíz del monorepo
 ```
 
 ### Migración de repos
@@ -131,6 +140,66 @@ nexolaboral/
   con su matriz en verde.
 - Las apps pasan a referenciar el SDK por `ProjectReference` / workspace npm, pero **la versión
   SemVer del SDK se mantiene**, de modo que el contrato sigue siendo explícito.
+
+#### Orden de importación (RFC operativo)
+
+Método recomendado: `git filter-repo --to-subdirectory-filter <dir> --force` sobre un **clon
+fresco** de cada repo (preserva autoría y fechas, reescribe las rutas de forma determinista y
+evita el historial de merge de subtree); `git subtree add` es la alternativa sin reescribir SHA,
+a costa de un historial menos limpio por carpeta. En ambos casos se importa **con historia
+completa** y el repo original se archiva en modo lectura.
+
+Orden propuesto (de menor a mayor superficie de CI y riesgo):
+
+1. `bp-laboral` → `apps/bp-laboral/` (menor superficie de CI; RLS + gate ya merged en PR #103).
+2. `avila-erp` (matriz de tests grande pero sin worker; PR #53 cerró el pendiente de DI).
+3. `convencion-aspire-ai` (worker con Aspire; mayor superficie, se importa al final).
+4. `nexolaboral-platform` se importa al final como `platform/` + `packages/` + `infra/compose/`
+   (es el repo anfitrión del monorepo: su historia queda como la rama principal y los demás se
+   le agregan).
+
+Pasos por repo (repetibles, un PR de importación por repo):
+
+```text
+1. Congelar merges en el repo origen (branch protection en modo lectura).
+2. git clone --mirror <repo> && git filter-repo --to-subdirectory-filter apps/<app>
+3. En el monorepo: git remote add <repo> ../<repo>-filtered && git fetch <repo>
+   && git merge --allow-unrelated-histories <repo>/main   (o git subtree add --prefix=...)
+4. Mover workflows de la app a .github/workflows/app-<x>.yml con path filters.
+5. PR propio con la matriz del componente en verde + smoke de la app contra stage.
+6. Archivar el repo original (read-only) con README que apunta al monorepo.
+```
+
+#### CODEOWNERS propuesto
+
+```text
+# Ownership por carpeta: el owner de cada app aprueba su carpeta; la plataforma y el SDK
+# requieren al owner de plataforma. Los cambios transversales (CONSTITUTION.md, infra/)
+# requieren doble aprobación.
+/platform/               @acamposve
+/packages/               @acamposve
+/infra/                  @acamposve
+/apps/avila-erp/         @acamposve
+/apps/bp-laboral/        @acamposve
+/apps/convenciones/      @acamposve
+/CONSTITUTION.md         @acamposve
+/CODEOWNERS              @acamposve
+```
+
+(Con un solo owner hoy, CODEOWNERS fija la intención de ownership por carpeta; al incorporar
+mantenedores por app, cada línea se reparte y la revisión requerida por carpeta entra en vigor
+con branch protection.)
+
+#### CI con path filters (detalle de implementación)
+
+- Un workflow por componente con `on.push.paths` (o un único workflow con `dorny/paths-filter`
+  para jobs condicionales); los checks requeridos se configuran por ruta en branch protection.
+- `packages/sdk-*/**` dispara además los tests de las tres apps (consumidores): el drift de
+  contrato se detecta en el PR que lo causa, no en el despliegue.
+- `infra/compose/**` dispara `compose config`, `caddy validate`, `validate-env.sh --self-test` y
+  `verify-admin-allowlist.sh` (los jobs de borde ya existentes en esta plataforma).
+- El workflow `sdk-release.yml` (tags `sdk-v*`) se mantiene idéntico: en el monorepo sigue
+  publicando desde `packages/sdk-*` con el mismo tag `sdk-v<semver>`.
 
 ### CI con path filters
 
