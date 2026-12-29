@@ -62,7 +62,7 @@ Objetivo: que las apps **referencien** el SDK en lugar de copiarlo, sin mover to
 | SDK | Paquete | Registro | Versionado |
 |---|---|---|---|
 | .NET (`sdk/dotnet/NexoLaboral.Entitlements.Client`) | `NexoLaboral.Entitlements.Client` | GitHub Packages (NuGet) de `acamposve` | SemVer; `1.0.0` = contrato actual de `c0cd888` |
-| TypeScript (`sdk/typescript`) | `@nexolaboral/entitlements-client` | GitHub Packages (npm) | SemVer, misma línea de versión que .NET |
+| TypeScript (`sdk/typescript`) | `@acamposve/entitlements-client` | GitHub Packages (npm) | SemVer, misma línea de versión que .NET |
 
 Reglas:
 
@@ -119,7 +119,7 @@ nexolaboral/
     docs/                # hoy docs/ y docs/adr/
   packages/
     sdk-dotnet/          # hoy sdk/dotnet (paquete NexoLaboral.Entitlements.Client)
-    sdk-ts/              # hoy sdk/typescript (@nexolaboral/entitlements-client)
+    sdk-ts/              # hoy sdk/typescript (@acamposve/entitlements-client)
   apps/
     convenciones/        # hoy convencion-aspire-ai
     bp-laboral/          # hoy bp-laboral
