@@ -239,6 +239,49 @@ rol por app; sin puerto de base publicado). Condiciones adicionales para encende
 Criterios de entrada: fase intermedia cerrada; Ávila y BP Laboral con imágenes de contenedor;
 dimensionamiento del droplet medido con las tres apps en carga de stage.
 
+### Checklist de pre-migración (verificar antes de la primera importación)
+
+Ningún `git filter-repo` se ejecuta hasta que esta tabla esté completa y verificada por el
+owner. Verificación por repo origen (los cuatro), en el orden de importación propuesto:
+
+| # | Verificación | Cómo se comprueba | Bloquea |
+|---|---|---|---|
+| M1 | Árbol de trabajo limpio y `main` sincronizada con `origin` | `git -C <repo> status --porcelain` vacío; `git pull --ff-only` sin cambios | Todos |
+| M2 | Sin PRs abiertos ni merges pendientes en el repo origen | `gh pr list --repo <repo> --state open` vacío | Todos |
+| M3 | Inventario de tags a preservar (`sdk-v*` de plataforma; tags de releases de cada app) | `git -C <repo> tag -l` | Todos |
+| M4 | Secretos fuera del historial (escaneo completo, no sólo HEAD) | `gitleaks detect --source <repo>` (o `git log -p` con patrones); hallazgos ⇒ `git filter-repo --replace-text` antes de importar | Todos |
+| M5 | `git-filter-repo` disponible y en versión soportada | `pip install git-filter-repo && git filter-repo --version` | Todos |
+| M6 | Workflows de la app inventariados y plan de migración a `app-<x>.yml` con path filters anotado | revisión de `.github/workflows/` del repo origen | Apps |
+| M7 | Copias vendoreadas del SDK migradas a paquete (fase intermedia cerrada) o plan de re-vendoreo post-importación | `docs/SDK_RELEASE_AND_DRIFT.md` §4/§6 | Apps |
+| M8 | Issues y PRs abiertos cerrados o migrados; repo listo para archivar en modo lectura | `gh issue list --repo <repo> --state open` vacío | Todos |
+
+Reglas durante la migración: un repo por vez en el orden propuesto, un PR de importación por
+repo con su matriz en verde, y congelar merges del repo origen (branch protection en modo
+lectura) desde el paso 1 hasta el archivado.
+
+### Plan de un solo droplet (precondiciones extendidas P1–P9 + D1–D3)
+
+Las precondiciones P1–P9 de `docs/F1_STAGE_SMOKE_EVIDENCE.md` §3 son la base; para coexistir
+con las tres apps se extienden con requisitos de coexistencia:
+
+| # | Precondición | Estado F1 | Requisito del droplet único |
+|---|---|---|---|
+| P1 | Acceso SSH al droplet desde la máquina del operador | ❌ Falta | Igual, más usuario no-root y Docker instalado |
+| P2 | `deploy/.env` real (sin `REPLACE_WITH_*`, `PLATFORM_KNOWN_PROXIES`, `PLATFORM_ADMIN_ALLOWED_IPS`) | ❌ Falta | + variables de las 3 apps (tokens de servicio, `ServiceTokenFile`) |
+| P3 | Stack de plataforma sano (postgres, migrator, api, dashboard, edge) | ❌ Sin acceso | + contenedores de las 3 apps en el mismo compose |
+| P4 | Tenant/capability/entitlements provisionados (convenciones) | ❌ Pendiente | + tenants `avila` y `bplaboral` |
+| P5 | Service tokens acuñados (convenciones) | ❌ Requiere P1+P2 | + tokens de `avila` y `bplaboral` |
+| P6 | Worker de Convenciones desplegado en stage | ❌ Pendiente | + jobs de BP Laboral en el mismo droplet |
+| P7 | Imagen de Ávila construida y desplegable | ❌ No existe | + imágenes de BP Laboral y Convenciones, por SHA desde CI |
+| P8 | Provisionamiento de Ávila (tenant, capability, token) | ❌ Pendiente | + capabilities de BP Laboral |
+| P9 | Ventana coordinada para kill switch global `*` | ❌ Pendiente | + kill switch probado contra las 3 apps |
+| D1 | Recursos por servicio (`mem_limit`/`cpus`) y alertas de disco/memoria | — | Nuevo: un worker de una app no puede dejar sin memoria a la plataforma |
+| D2 | Backups y restauración probada por base/app | — | Nuevo: restauración independiente por app |
+| D3 | Rollback por servicio con el SHA anterior sin redeploy del resto | — | Nuevo: ensayado en stage antes de producción |
+
+Criterio de entrada del droplet único: fase intermedia cerrada (las tres apps consumiendo el
+paquete SDK), P1–P9 resueltos y D1–D3 ensayados en stage con las tres apps en carga.
+
 ---
 
 ## Resumen de secuencia
