@@ -62,7 +62,8 @@ jobs:
       - name: Build and test (Release)
         run: |
           dotnet restore sdk/dotnet/NexoLaboral.Entitlements.Client.Tests/NexoLaboral.Entitlements.Client.Tests.csproj
-          dotnet build sdk/dotnet -c Release -warnaserror
+          dotnet build sdk/dotnet/NexoLaboral.Entitlements.Client.Tests/NexoLaboral.Entitlements.Client.Tests.csproj \
+            -c Release -warnaserror
           dotnet test sdk/dotnet/NexoLaboral.Entitlements.Client.Tests/NexoLaboral.Entitlements.Client.Tests.csproj \
             -c Release --no-build
       - name: Pack (Release, deterministic)
@@ -118,7 +119,9 @@ jobs:
           npx vitest run
       - name: Pack npm tarball
         working-directory: sdk/typescript
-        run: npm pack --pack-destination ../../dist/typescript
+        run: |
+          mkdir -p ../../dist/typescript
+          npm pack --pack-destination ../../dist/typescript
       - uses: actions/upload-artifact@v4
         with:
           name: npm-tarball
