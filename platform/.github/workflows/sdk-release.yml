@@ -5,6 +5,10 @@ name: SDK release
 # publishes to GitHub Packages / attaches artifacts. Publication to GitHub Packages runs
 # only after a manual environment approval (sdk-release), so a pushed tag never publishes
 # by itself; without approval the job waits and the artifacts remain available in the run.
+#
+# NOTE: `environment:` is only valid at job level in GitHub Actions. The publish steps
+# therefore live in dedicated jobs that require the `sdk-release` environment; the pack
+# jobs (and any dry run) never touch it.
 
 on:
   push:
@@ -70,9 +74,23 @@ jobs:
           name: nuget-package
           path: dist/dotnet/*.nupkg
           if-no-files-found: error
+
+  publish-dotnet:
+    name: Publish .NET SDK to GitHub Packages
+    runs-on: ubuntu-latest
+    needs: pack-dotnet
+    # Publish only on a real tag push; a manual dispatch (dry run or not) never publishes.
+    if: ${{ github.event_name == 'push' && !inputs.dry_run }}
+    environment: sdk-release
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: nuget-package
+          path: dist/dotnet
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.x
       - name: Publish to GitHub Packages
-        if: ${{ github.event_name == 'push' && !inputs.dry_run }}
-        environment: sdk-release
         run: |
           dotnet nuget push "dist/dotnet/*.nupkg" \
             --source "https://nuget.pkg.github.com/${GITHUB_REPOSITORY_OWNER}/index.json" \
@@ -104,10 +122,23 @@ jobs:
           name: npm-tarball
           path: dist/typescript/*.tgz
           if-no-files-found: error
+
+  publish-typescript:
+    name: Publish TypeScript SDK to GitHub Packages
+    runs-on: ubuntu-latest
+    needs: pack-typescript
+    if: ${{ github.event_name == 'push' && !inputs.dry_run }}
+    environment: sdk-release
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: npm-tarball
+          path: dist/typescript
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          registry-url: https://npm.pkg.github.com
       - name: Publish to GitHub Packages
-        if: ${{ github.event_name == 'push' && !inputs.dry_run }}
-        environment: sdk-release
-        working-directory: sdk/typescript
         env:
           NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
@@ -122,13 +153,13 @@ jobs:
     runs-on: ubuntu-latest
     needs: [pack-dotnet, pack-typescript]
     if: ${{ github.event_name == 'push' }}
+    environment: sdk-release
     steps:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
         with:
           path: dist
       - name: Attach packages to the GitHub release
-        environment: sdk-release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
