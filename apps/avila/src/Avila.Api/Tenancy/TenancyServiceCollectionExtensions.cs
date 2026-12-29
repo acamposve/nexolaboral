@@ -50,6 +50,7 @@ public static class TenancyServiceCollectionExtensions
             serviceProvider.GetRequiredService<PlatformServiceTokenProvider>());
         services.AddSingleton<PlatformEntitlementClientPool>();
         services.AddSingleton<IPlatformEntitlementGate, PlatformEntitlementGate>();
+        services.AddSingleton(CommandCapabilityMap.Default);
         services.AddSingleton<ICommandEntitlementGuard>(serviceProvider =>
         {
             var gate = serviceProvider.GetRequiredService<IPlatformEntitlementGate>();
