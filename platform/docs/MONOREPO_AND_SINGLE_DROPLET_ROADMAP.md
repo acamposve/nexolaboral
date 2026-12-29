@@ -1,0 +1,184 @@
+# Roadmap de convergencia: SDK versionado → monorepo → un solo stack en un droplet
+
+**Fecha:** 2026-12-29
+**Estado:** registro de decisión técnica y plan por fases. **No ejecutado.** Este documento no
+mueve repositorios, no crea infraestructura y no cambia `avila-erp`, `bp-laboral` ni
+`convencion-aspire-ai`. Durante el cierre de F1 se mantienen los **4 repositorios separados**.
+
+**Invariantes que ninguna fase relaja** (`CONSTITUTION.md`, ADR-001..ADR-004, `docs/DB_ROLES.md`):
+
+- PostgreSQL único como motor (18), **sin Supabase**; una base y roles propios por app y por la
+  plataforma.
+- Tenant resuelto **por el servidor** (token firmado / sesión), nunca por campos del cliente.
+- **Fail-closed** ante cualquier error, configuración incompleta o kill switch.
+- **Cero tablas compartidas y cero FKs entre apps**; la integración entre apps y plataforma es
+  sólo por API versionada.
+- Kill switches nunca cacheados; caché de decisiones permitidas ≤ 60 s.
+
+Unificar repositorios o droplet es una decisión de **empaquetado y operación**, no de modelo de
+datos: un monorepo no autoriza importar el `DbContext`, las migraciones ni las entidades de otra
+app. Eso se hace cumplir con reglas de arquitectura (fase 3) además de revisión.
+
+---
+
+## Fase actual (F1): 4 repos + 1 droplet de plataforma
+
+| Repo | Rol | Consumo del SDK hoy |
+|---|---|---|
+| `acamposve/nexolaboral-platform` | Control plane, SDK .NET/TS, OpenAPI, stack `deploy/compose.stage.yml` | Fuente |
+| `acamposve/convencion-aspire-ai` | App (worker gateado por `convenciones.worker.process`) | Copia vendoreada de `EntitlementsClient.cs` @ `c0cd888` (PR #175) |
+| `acamposve/avila-erp` | App (command guards por módulo) | Copia vendoreada @ `c0cd888` (PR #52) |
+| `acamposve/bp-laboral` | App (RLS + gate) | Copia vendoreada en PR #103 (**abierto** al 2026-12-29) |
+
+Características:
+
+- Un droplet de stage con el stack de plataforma detrás de Caddy (`platform-edge`), verificado
+  con `docs/F1_STAGE_SMOKE_RUNBOOK.md`. Las apps siguen en sus despliegues actuales y llaman a la
+  plataforma por HTTP.
+- CI independiente por repo. El contrato compartido se fija con
+  `docs/SDK_INTEGRATION_CONTRACT.md` + OpenAPI + tests en cada repo.
+- **Problema principal: drift.** Tres copias del cliente con cabecera de procedencia; cualquier
+  cambio del SDK exige re-vendorear a mano en tres repos y actualizar tres documentos. No hay
+  señal automática de que una copia quedó atrás.
+
+Salida de la fase (criterios para pasar a la intermedia):
+
+1. Smoke F1 completo en stage con evidencia (runbook §1–§7).
+2. Las tres apps integradas al gate en su `main` (falta bp-laboral #103).
+3. Ningún cambio de contrato del SDK pendiente de propagar.
+
+Mitigación de drift mientras dure la fase (sin tocar las apps desde este repo): cada app conserva
+la cabecera `Vendored from acamposve/nexolaboral-platform@<sha>`; al cambiar el SDK aquí, el PR
+de plataforma lista explícitamente las copias afectadas en su documento de riesgos.
+
+---
+
+## Fase intermedia: paquetes SDK versionados (cortar el drift)
+
+Objetivo: que las apps **referencien** el SDK en lugar de copiarlo, sin mover todavía los repos.
+
+### Empaquetado
+
+| SDK | Paquete | Registro | Versionado |
+|---|---|---|---|
+| .NET (`sdk/dotnet/NexoLaboral.Entitlements.Client`) | `NexoLaboral.Entitlements.Client` | GitHub Packages (NuGet) de `acamposve` | SemVer; `1.0.0` = contrato actual de `c0cd888` |
+| TypeScript (`sdk/typescript`) | `@nexolaboral/entitlements-client` | GitHub Packages (npm) | SemVer, misma línea de versión que .NET |
+
+Reglas:
+
+- **Un tag por release** en `nexolaboral-platform` (`sdk-v<semver>`) dispara un workflow que
+  construye, testea (mismos jobs SDK .NET/TS de CI), empaqueta y publica. Sin publicación desde
+  máquinas locales.
+- **SemVer estricto ligado al contrato:** cambios en semántica de caché, kill switch, fail-closed
+  o forma de `EntitlementDecision` ⇒ versión mayor. La versión mayor del SDK corresponde a la
+  versión de la API (`/v1`).
+- Paquetes **deterministas y firmados por procedencia**: `ContinuousIntegrationBuild`,
+  SourceLink, `package-lock`/`packages.lock.json` en los consumidores, y atestación de build de
+  GitHub (provenance) en el release.
+- El namespace actual se mantiene (`NexoLaboral.Entitlements.Client`). Las apps adaptan su capa
+  propia (`WorkerEntitlementGate`, `PlatformEntitlementGate`, guards) sobre el paquete; esas capas
+  **no** se mueven al SDK, porque son reglas de cada app.
+
+### Migración por app (un PR por repo, en el repo de la app)
+
+1. Agregar la referencia al paquete con versión **fijada** (`1.0.0`, sin rangos flotantes).
+2. Borrar la copia vendoreada y la cabecera de procedencia; ajustar `using`/imports.
+3. Mantener los tests de gate/guard de la app (ahora contra el paquete).
+4. Activar alerta de actualización (Dependabot/Renovate) **sólo** para el paquete del SDK.
+
+### Control de drift
+
+- Workflow programado en `nexolaboral-platform` que consulta la versión del SDK referenciada en
+  cada repo de app (lectura de `Directory.Packages.props` / `package.json` por API de GitHub) y
+  abre un issue si alguna queda más de una versión menor atrás o en una mayor anterior.
+- Hasta migrar las tres apps, el job también compara el hash de las copias vendoreadas restantes
+  contra el blob del commit declarado en su cabecera.
+
+Criterios de salida: las tres apps consumen el paquete; no queda ninguna copia vendoreada; dos
+releases del SDK propagados sin edición manual de código copiado.
+
+Riesgos: autenticación de GitHub Packages en CI/Docker builds de cada app (token de lectura de
+paquetes como secreto de CI, nunca en imagen); disponibilidad del registro (mitigar con caché de
+restore en CI).
+
+---
+
+## Fase futura: monorepo con path filters y un solo stack en el droplet
+
+Objetivo: un repositorio y un proyecto Compose para plataforma + tres apps, preservando el
+aislamiento de datos y de ownership.
+
+### Estructura propuesta
+
+```text
+nexolaboral/
+  platform/            # hoy nexolaboral-platform (api, dashboard, db, docs, adr)
+  sdk/dotnet/  sdk/typescript/
+  apps/avila/          # hoy avila-erp
+  apps/bplaboral/      # hoy bp-laboral
+  apps/convenciones/   # hoy convencion-aspire-ai
+  deploy/stage/        # un compose + Caddyfile para todo el droplet
+  .github/workflows/   # un workflow por componente con path filters
+  CODEOWNERS
+```
+
+### Migración de repos
+
+- Importar cada repo **con historia** (`git subtree add` o `git filter-repo --to-subdirectory-filter`)
+  en su carpeta; el repo original queda archivado en modo lectura con un README que apunta al
+  monorepo. Issues y PRs abiertos se cierran o migran antes de importar.
+- Un repo por vez, empezando por el de menor superficie de CI; cada importación es un PR propio
+  con su matriz en verde.
+- Las apps pasan a referenciar el SDK por `ProjectReference` / workspace npm, pero **la versión
+  SemVer del SDK se mantiene**, de modo que el contrato sigue siendo explícito.
+
+### CI con path filters
+
+| Workflow | Dispara con cambios en | Jobs |
+|---|---|---|
+| `platform` | `platform/**`, `sdk/**` | Build Release `-warnaserror`, format, unit, integration PG18, migraciones, Redocly, dashboard |
+| `sdk` | `sdk/**` | SDK .NET + SDK TS; además dispara los tests de **todas** las apps (consumidores) |
+| `app-avila` / `app-bplaboral` / `app-convenciones` | `apps/<app>/**`, `sdk/**` | La matriz actual de cada app, sin cambios |
+| `deploy-stage` | `deploy/stage/**` | `compose config`, `caddy validate`, `validate-env.sh --self-test`, `verify-admin-allowlist.sh` |
+
+Checks requeridos por ruta (branch protection + CODEOWNERS por carpeta), para que un cambio en
+una app no espere la CI de otra y para que el owner de cada app siga aprobando su carpeta.
+
+### Reglas de arquitectura que reemplazan la frontera del repo
+
+- Test de arquitectura en cada app: ningún proyecto de `apps/<x>` referencia proyectos de
+  `apps/<y>` ni de `platform/` salvo el SDK.
+- Ningún código de una app abre conexión a la base de otra (cadenas de conexión y roles por app;
+  `docs/DB_ROLES.md` se extiende a una base por app).
+- Lint de migraciones: una migración sólo puede tocar el esquema de su propia app; FKs entre
+  bases son imposibles por diseño (bases separadas) y se rechazan en revisión.
+
+### Un solo stack en el droplet
+
+Topología: la de `docs/SINGLE_DROPLET_PLAN.md` §2 (Caddy único en 80/443, redes `edge`,
+`platform`, una red de app y una de datos por app; una instancia PostgreSQL 18 con una base y un
+rol por app; sin puerto de base publicado). Condiciones adicionales para encenderlo:
+
+- Imágenes construidas en CI y referenciadas por SHA; nada se construye en el droplet.
+- Recursos por servicio (`mem_limit`/`cpus`) y alertas de disco/memoria: un worker de una app no
+  puede dejar sin memoria a la plataforma.
+- Backups por base y restauración probada por app, independiente de las demás.
+- Smoke del runbook F1 ampliado con un bloque por app y el kill switch `*` probado contra las tres.
+- Rollback por servicio (`docker compose up -d <servicio>` con el SHA anterior) sin redeploy del
+  resto.
+
+Criterios de entrada: fase intermedia cerrada; Ávila y BP Laboral con imágenes de contenedor;
+dimensionamiento del droplet medido con las tres apps en carga de stage.
+
+---
+
+## Resumen de secuencia
+
+```text
+F1 (hoy)          4 repos  · SDK vendoreado ×3 · 1 droplet de plataforma · apps en su despliegue
+Intermedia        4 repos  · SDK como paquete SemVer · drift vigilado por workflow
+Futura            1 repo   · path filters + CODEOWNERS · 1 compose para todo el droplet
+```
+
+Cada transición es reversible hasta archivar los repos originales; esa acción final requiere
+decisión explícita del owner y queda fuera de este documento.

@@ -5,6 +5,10 @@ Verificación de humo para la primera admisión (Convenciones) según
 tocan el repositorio de Convenciones se ejecutan allí; este checklist sólo verifica el lado
 plataforma y la integración.
 
+Los comandos exactos, criterios de aprobación y tiempos a medir (incluida la latencia de
+activación del kill switch, acotada por el TTL de la última decisión permitida) están en
+[`docs/F1_STAGE_SMOKE_RUNBOOK.md`](../../docs/F1_STAGE_SMOKE_RUNBOOK.md).
+
 ## 0. Precondiciones de plataforma
 
 - [ ] Stage levantado: `docker compose -f deploy/compose.stage.yml up -d` con `deploy/.env`
