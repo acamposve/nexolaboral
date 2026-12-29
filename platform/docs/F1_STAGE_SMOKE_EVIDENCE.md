@@ -132,3 +132,16 @@ datos de clientes; sólo status HTTP, `X-Correlation-ID`, `source`/`reason` y ti
 Con P1–P9 resueltos, ejecutar el runbook en el droplet, completar §4 de este documento con la
 corrida real (log sanitizado) y adjuntarla al PR de admisión de F1
 (`docs/F1_STAGE_ADMISSION_CHECKLIST.md`).
+
+## 7. Recordatorio de precondiciones (2026-12-29, PR #17)
+
+- Las precondiciones **P1–P9** de §3 siguen bloqueando la ejecución en vivo del runbook: acceso
+  SSH al droplet, `deploy/.env` real, stack sano, provisionamiento de tenant/capability/tokens,
+  worker de Convenciones desplegado, imagen de Ávila y ventana coordinada para el kill switch
+  global `*`. Este PR no cambia su estado.
+- **Test pendiente de DI en `avila-erp`:** ningún test resuelve `ICommandEntitlementGuard` desde
+  el contenedor con `Enabled=true` y afirma que el guard activo es
+  `PlatformCommandEntitlementGuard` (no `DisabledCommandEntitlementGuard`, que sólo corresponde a
+  `Enabled=false`). Debe agregarse en un PR de `avila-erp`; el paso 6.3 del runbook lo cubre en
+  stage mientras tanto. Ver `docs/F0_13_RISKS_AND_LIMITATIONS.md` riesgo 3 y
+  `docs/F0_14_RISKS_AND_LIMITATIONS.md`.

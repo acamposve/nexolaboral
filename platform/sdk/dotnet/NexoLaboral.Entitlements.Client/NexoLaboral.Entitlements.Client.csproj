@@ -2,8 +2,34 @@
 
   <PropertyGroup>
     <TargetFramework>net10.0</TargetFramework>
-    <IsPackable>false</IsPackable>
+    <IsPackable>true</IsPackable>
     <Description>NexoLaboral Platform entitlements client (reference implementation, F0.4).</Description>
+
+    <!--
+      Packaging metadata for the intermediate roadmap phase
+      (docs/MONOREPO_AND_SINGLE_DROPLET_ROADMAP.md, docs/SDK_RELEASE_AND_DRIFT.md).
+      The package is published only by CI on sdk-v<semver> tags; local `dotnet pack`
+      is allowed for verification but never published from a machine.
+    -->
+    <Version>1.0.0</Version>
+    <PackageId>NexoLaboral.Entitlements.Client</PackageId>
+    <Authors>NexoLaboral</Authors>
+    <Company>NexoLaboral</Company>
+    <PackageLicenseExpression>MIT</PackageLicenseExpression>
+    <RepositoryUrl>https://github.com/acamposve/nexolaboral-platform</RepositoryUrl>
+    <RepositoryType>git</RepositoryType>
+    <PackageReadmeFile>README.md</PackageReadmeFile>
+    <PackageReleaseNotes>https://github.com/acamposve/nexolaboral-platform/releases/tag/sdk-v1.0.0</PackageReleaseNotes>
+    <PublishRepositoryUrl>true</PublishRepositoryUrl>
+    <EmbedUntrackedSources>true</EmbedUntrackedSources>
+    <IncludeSymbols>false</IncludeSymbols>
+    <!-- Deterministic build + SourceLink for provenance (roadmap rule). -->
+    <ContinuousIntegrationBuild Condition="'$(CI)' == 'true'">true</ContinuousIntegrationBuild>
+    <Deterministic>true</Deterministic>
   </PropertyGroup>
+
+  <ItemGroup>
+    <None Include="README.md" Pack="true" PackagePath="\" />
+  </ItemGroup>
 
 </Project>
