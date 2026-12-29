@@ -6,6 +6,11 @@ modifica ningún repositorio de aplicación**: define qué debe implementar Conv
 endpoints, headers y TTL, y cómo se acepta el cambio. Aplica CONSTITUTION.md, ADR-001 (identidad y
 sesiones), ADR-002 (tenancy) y ADR-003 (entitlements, flags y kill switches); no los modifica.
 
+Handoff operativo exacto para ejecutar el PR en Convenciones:
+[`docs/F1_CONVENCIONES_PR_HANDOFF.md`](F1_CONVENCIONES_PR_HANDOFF.md). Este plan es el contrato
+de producto; el handoff fija la capability, el gate del worker, el scope y los criterios de
+evidencia ejecutables.
+
 ## 0. Principios no negociables
 
 1. **PostgreSQL único**: Convenciones no obtiene una base de datos propia de la plataforma ni
@@ -61,7 +66,7 @@ Convenciones integra el SDK de referencia (`sdk/typescript/entitlements-client.t
 |---|---|
 | Caché | TTL ≤ 60 s por (app, tenant, capability). Default de referencia: 30 s |
 | Fail-closed | Error de red, timeout, 5xx o cuerpo malformado ⇒ `allowed: false, source: "fail_closed"`, sin cachear el error |
-| Kill switch | `killSwitchActive: true` ⇒ `denied` con `source: "kill_switch"`, **sin cachear** (la desactivación debe propagar en la siguiente evaluación) |
+| Kill switch | `reason: "kill_switch_active"` y `source: "kill_switch"` ⇒ `denied`, **sin cachear** (la desactivación debe propagar en la siguiente evaluación). El SDK reconoce también `reason` si faltara `source` |
 | 429 | No reintentar automáticamente; devolver fail-closed y dejar que la app decida |
 | Correlación | `X-Correlation-ID` por request, expuesto en la respuesta |
 
@@ -87,9 +92,10 @@ El PR de integración en el repo de Convenciones se acepta si y sólo si:
 - [ ] **Caché TTL ≤ 60 s**: la app no evalúa más de una vez por TTL y capability; el kill switch
       no se cachea (al desactivarlo, la siguiente evaluación refleja el cambio). Evidencia: test
       unitario del cliente o log de requests.
-- [ ] **Kill switch del worker**: con el kill switch activo, el worker de Convenciones no procesa
-      (o procesa en modo degradado acordado) aunque el plan y el entitlement lo permitan. Evidencia
-      en el checklist de humo (`deploy/stage-f1/SMOKE_CHECKLIST.md` §2).
+- [ ] **Kill switch del worker**: con el kill switch de la capability
+      `convenciones.worker.process` activo (o el de app `convenciones` o global `*`), el worker
+      de Convenciones no reclama ni procesa aunque el plan y el entitlement lo permitan. Evidencia
+      en el checklist de humo (`deploy/stage-f1/SMOKE_CHECKLIST.md` §2) y en el handoff.
 - [ ] **Token y rotación**: el service token `v1.*` se carga del gestor de secretos, no del
       código; la rotación del secreto no requiere redeploy (el token se resuelve por llamada).
 - [ ] **Correlación**: cada evaluación lleva `X-Correlation-ID` propio; ante un incidente, el ID

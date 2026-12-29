@@ -13,6 +13,7 @@ Contenido:
 | [`validate-env.sh`](validate-env.sh) | Guarda fail-closed: valida `deploy/.env` y rechaza placeholders (`REPLACE_WITH_*`) y `172.0.0.1` en `PLATFORM_KNOWN_PROXIES` antes de levantar el stack |
 | [`SMOKE_CHECKLIST.md`](SMOKE_CHECKLIST.md) | Checklist de humo para Convenciones: mapeo 1:1 `tenant↔company` y kill switch del worker |
 | [`FORWARDED_HEADERS.md`](FORWARDED_HEADERS.md) | Contrato de `X-Forwarded-For` / `KnownProxies` entre Caddy y la API |
+| [`verify-admin-allowlist.sh`](verify-admin-allowlist.sh) | Verificación viva de `PLATFORM_ADMIN_ALLOWED_IPS`: 403 desde IP no permitida y acceso desde IP autorizada, sin tokens ni secretos |
 
 Uso:
 

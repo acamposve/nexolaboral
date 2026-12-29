@@ -160,3 +160,5 @@ jobs:
           docker compose -f deploy/compose.stage.yml config --quiet
       - name: Stage env guard self-test
         run: bash deploy/stage-f1/validate-env.sh --self-test
+      - name: Verify admin allowlist at the edge
+        run: sh deploy/stage-f1/verify-admin-allowlist.sh

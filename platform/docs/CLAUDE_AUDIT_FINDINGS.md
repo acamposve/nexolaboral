@@ -1,7 +1,9 @@
 # Hallazgos de auditoría Claude — remediación F0.11
 
 - **Commit auditado:** `07803ea` (PR #12, `chore/f1-claude-audit-pack-and-stage-prep`).
-- **Remediación:** rama `fix/f1-claude-audit-remediation`, PR #13 hacia `main`.
+- **Remediación:** PR #13 (`fix/f1-claude-audit-remediation`), **mergeado en `main`** con merge
+  commit `518d3f8`; CI 8/8 en el HEAD final del PR.
+- **Cierre documental:** PR #14 (`feat/f1-stage-dry-run-and-convenciones-handoff`).
 - **Fecha:** 2026-12-28.
 - **Alcance:** control plane `nexolaboral-platform` (API, SDKs, borde Caddy, guarda de stage,
   contrato OpenAPI y roles PostgreSQL). No se modifican `CONSTITUTION.md` ni ADR-001..ADR-004,
@@ -20,6 +22,11 @@
 | H-07 | Baja | OpenAPI no documentaba `429` ni códigos de error ausentes | **Resuelto** | `docs/openapi/platform-api.v1.yaml` |
 | H-08 | Baja | `42501` y errores no transitorios se reportaban como `503 database_unavailable` | **Resuelto** | `DatabaseFailures.cs`, endpoints, tests unitarios |
 | H-09 | Baja | `RateLimiting:Enabled` se ignoraba y no había partición por IP para el 401 | **Resuelto** | `PlatformRateLimiting.cs`, `Program.cs`, tests de integración |
+
+**Cierre:** los nueve hallazgos H-01..H-09 quedaron resueltos en el PR #13 (mergeado en `main`
+como `518d3f8`); PR #14 no cambia la remediación, sólo agrega la verificación de borde de
+`PLATFORM_ADMIN_ALLOWED_IPS`, materializa el test de idempotencia expirada que F0.3 ya citaba y
+cierra la documentación de las tres discrepancias de abajo.
 
 ## Hallazgos detallados
 
@@ -160,16 +167,25 @@ burst con 401 y para `Enabled=false`.
 sigue sin partición específica; el límite global sólo cubre el camino anónimo/401. Es el
 comportamiento previo para tráfico autenticado y se mantiene fuera de esta remediación.
 
-## Discrepancias documentales y de roles
+## Estado de las discrepancias
 
-- `docs/DB_ROLES.md` se actualizó: la retención de idempotencia ya no es sólo perezosa (existe
-  `IdempotencyRetentionJob`), la auditoría tiene cursor keyset `(occurred_at, id)` y se agregó la
-  sección 4.1 sobre `platform.tenants`/GUC como defensa en profundidad.
-- `platform.tenants` es global y `platform_app` conserva `SELECT` sobre ella porque el evaluador
-  necesita `status`/`plan_code`. La identidad sale del service token verificado; la GUC
-  `app.tenant_id` y los filtros de consulta son defensa en profundidad. **Riesgo aceptado:** una
-  credencial `platform_app` comprometida podría fijar la GUC y leer filas tenant-scoped; por eso el
-  secreto del rol, el borde de API y el aislamiento de red son controles obligatorios. No se
-  pretende que RLS sea la única barrera ni que `platform.tenants` tenga RLS.
-- No se encontraron restos de `.coda/` trackeados en `main` ni en el diff de esta rama.
-- CI integra `bash deploy/stage-f1/validate-env.sh --self-test` en el job `compose-config`.
+Las tres discrepancias abiertas por la auditoría no son hallazgos de seguridad nuevos: se
+documentan con su estado, decisión y motivo. Dos se aceptan con defensa en profundidad y una se
+resuelve con evidencia de test.
+
+| Discrepancia | Estado | Decisión y motivo |
+|---|---|---|
+| **Idempotencia expirada** | **Resuelto** (test + documentación) | El TTL de idempotencia es 24 h. Una clave vencida **no** rehidrata la respuesta original: la fila se trata como ausente, se borra y la mutación se ejecuta de nuevo. `IdempotencyRetentionJob` purga filas después del TTL + gracia; la limpieza perezosa al reutilizar la clave sigue existiendo. F0.3 ya citaba el test `Expired_idempotency_key_does_not_rehydrate_the_old_response`; PR #14 lo materializa en `AdminIntegrationTests` (nuevo tenant, sin `Idempotency-Replayed`, auditoría del nuevo cambio). El reintento después del TTL es una mutación nueva por diseño, no un replay. |
+| **`platform.tenants` sin RLS** | **Aceptado** (documentado) | `platform.tenants` es registro global y `platform_app` conserva `SELECT` sobre ella porque la evaluación necesita `status`/`plan_code`. No se agrega RLS: el tenant de la identidad sale del service token verificado, no del cuerpo/query, y la API no expone un listado de tenants a los apps. Riesgo residual: una credencial `platform_app` comprometida puede leer el registro global; se compensa con el secreto del rol, el borde de API y el aislamiento de red. Detalle en `docs/DB_ROLES.md` §4.1. |
+| **GUC como defensa en profundidad** | **Aceptado** (documentado) | `app.tenant_id` se fija con `set_config(..., true)` dentro de la transacción y las consultas también filtran por `tenant_id`; RLS + GUC es defensa en profundidad, no autenticación. Un `platform_app` comprometido podría fijar la GUC para otro tenant y leer filas tenant-scoped; por eso el service token verificado y sus secretos son la frontera principal. No se pretende que RLS sea la única barrera ni se cambia el modelo en PR #14. |
+
+### Implicación operativa
+
+- No hay acción de código pendiente para `platform.tenants` ni para el GUC dentro del alcance de
+  F1; si cambia el modelo de amenaza (por ejemplo, exponer `platform_app` a un proceso menos
+  confiable), se requiere un ADR y una migración de RLS, no un parche de documentación.
+- La idempotencia expirada queda cubierta por test de integración y por la documentación de
+  `docs/DB_ROLES.md`; los errores de validación/negocio no se almacenan.
+- La verificación de borde de `/v1/admin*` se agrega en PR #14:
+  `deploy/stage-f1/verify-admin-allowlist.sh` comprueba 403 desde una IP no permitida y acceso
+  desde la IP autorizada, sin tokens ni secretos.

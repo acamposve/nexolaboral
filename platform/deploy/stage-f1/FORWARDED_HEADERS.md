@@ -68,6 +68,11 @@ platform-api (ForwardedHeaders:KnownProxies = IP de Caddy)
    `KnownProxies`): el header se ignora y la partición usa la IP del socket.
 4. Sin `PLATFORM_KNOWN_PROXIES`: la partición usa la IP del proxy para todos los clientes
    (seguro, no falseable, pero grueso).
+5. Allowlist de admin: `PLATFORM_ADMIN_ALLOWED_IPS` se verifica sin tokens con
+   `sh deploy/stage-f1/verify-admin-allowlist.sh` (403 desde una IP no permitida; desde la IP
+   autorizada la request alcanza el upstream). En stage, el equivalente es cursar
+   `GET /v1/admin/tenants` desde una IP fuera y dentro de la allowlist y comparar `403` contra
+   `401` (sin operator token), sin adjuntar credenciales.
 
 ## Qué NO hacer
 
