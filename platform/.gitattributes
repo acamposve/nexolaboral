@@ -1,2 +1,4 @@
+# Line endings: keep the drift manifest byte-stable across platforms so checksum comparison
+# never fails on CRLF checkouts (scripts/check-sdk-drift.sh normalizes both sides anyway).
+scripts/sdk-drift-manifest.txt text eol=lf
 *.sh text eol=lf
-*.sql text eol=lf

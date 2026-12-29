@@ -59,8 +59,9 @@ if [ ! -f "$MANIFEST" ]; then
     exit 1
 fi
 
-# 1. Checksums must match the manifest.
-if ! compute_manifest | diff -u "$MANIFEST" - >/tmp/sdk-drift.diff 2>/dev/null; then
+# 1. Checksums must match the manifest. Both sides are normalized (CRLF -> LF) so a manifest
+# checked out with CRLF on Windows compares equal to the LF output of compute_manifest.
+if ! diff -u <(tr -d '\r' < "$MANIFEST") <(compute_manifest) >/tmp/sdk-drift.diff 2>/dev/null; then
     echo "SDK drift detected: reference SDK sources changed without updating the manifest." >&2
     echo >&2
     cat /tmp/sdk-drift.diff >&2
