@@ -105,3 +105,74 @@ Migración por app (un PR por repo, **en el repo de la app**; ver roadmap §Fase
 | Versión | Tag | Fecha | Cambios | Consumidores sincronizados |
 |---|---|---|---|---|
 | 1.0.0 | `sdk-v1.0.0` (pendiente de publicar) | 2026-12-29 | Contrato base de `c0cd888`; empaquetado habilitado en PR #17 | pendiente: convencion-aspire-ai, avila-erp, bp-laboral |
+
+## 7. Preflight del primer release (`sdk-v1.0.0`)
+
+Pasos exactos, en orden. Nada publica sin aprobación: el workflow exige el environment
+`sdk-release` para publicar, y el ensayo `dry_run` es obligatorio antes del primer tag.
+
+### 7.1 Crear el environment `sdk-release` (una vez, en GitHub)
+
+1. Repo `acamposve/nexolaboral-platform` → **Settings → Environments → New environment** →
+   nombre exacto `sdk-release`.
+2. **Required reviewers:** el owner (`acamposve`). Opcional: **Deployment branches** →
+   `main` only.
+3. Sin secretos propios: los jobs usan el `GITHUB_TOKEN` del run. Verificar en
+   **Settings → Actions → General → Workflow permissions** que `GITHUB_TOKEN` tenga
+   **Read and write packages** (o agregar `permissions: packages: write` al workflow antes del
+   primer tag).
+4. A partir de aquí, cualquier job con `environment: sdk-release` queda en espera hasta la
+   aprobación manual: un tag pusheado nunca publica solo (fail-closed).
+
+### 7.2 Ensayo general con `workflow_dispatch` (`dry_run: true`)
+
+```bash
+# 1. Ensayo (dry_run es el default del input; no publica nada):
+gh workflow run sdk-release.yml --repo acamposve/nexolaboral-platform --ref main -f dry_run=true
+
+# 2. Seguir la corrida:
+gh run list --repo acamposve/nexolaboral-platform --workflow sdk-release --limit 1
+gh run watch <run-id> --repo acamposve/nexolaboral-platform
+```
+
+Criterios de salida del ensayo (todos obligatorios):
+
+- `validate` en verde: drift check OK y versiones .NET/TS alineadas (en `workflow_dispatch` no
+  hay tag; el chequeo tag-vs-versión sólo aplica en la corrida por tag).
+- `pack-dotnet` en verde: build+test Release `-warnaserror` y artefacto `nuget-package`
+  (`NexoLaboral.Entitlements.Client.1.0.0.nupkg`) presente en el run.
+- `pack-typescript` en verde: `npm ci`, `tsc --noEmit`, vitest, y artefacto `npm-tarball`
+  (`nexolaboral-entitlements-client-1.0.0.tgz`).
+- Ningún paso de publicación ejecutado (`dry_run: true`); GitHub Packages sin cambios.
+
+### 7.3 Validar los artefactos antes de etiquetar
+
+```bash
+gh run download <run-id> --repo acamposve/nexolaboral-platform \
+  -n nuget-package -D dist-check
+gh run download <run-id> --repo acamposve/nexolaboral-platform \
+  -n npm-tarball -D dist-check
+```
+
+- **`.nupkg`** (es un zip): abrir y verificar que incluye el ensamblado y `README.md`; leer
+  `<metadata>` del `.nupkg` interno y confirmar `Id=NexoLaboral.Entitlements.Client`,
+  `Version=1.0.0`, `RepositoryUrl` apuntando a `acamposve/nexolaboral-platform`.
+- **`.tgz`**: `tar -tzf` y confirmar que sólo contiene `package/entitlements-client.ts`,
+  `package/package.json` (y README si se agrega); nada fuera del allowlist `files`.
+- Instalación de humo (opcional pero recomendada): en un proyecto desechable,
+  `dotnet add package NexoLaboral.Entitlements.Client --source <ruta local del nupkg>` y
+  `npm install <ruta del tgz>`; compilar y evaluar una decisión contra un stub.
+
+### 7.4 Etiquetar `sdk-v1.0.0` (sólo tras el ensayo en verde)
+
+```bash
+git tag sdk-v1.0.0 && git push origin sdk-v1.0.0
+# El workflow corre en modo publicación: los jobs de publish quedan en espera del
+# environment sdk-release; el owner aprueba y la publicación ocurre.
+# Verificar después: paquete visible en github.com/acamposve?tab=packages y release con
+# nupkg+tgz adjuntos; actualizar §6 (registro de releases) en el mismo PR de seguimiento.
+```
+
+Si algo falla en la corrida real: borrar el tag (`git push origin :refs/tags/sdk-v1.0.0`),
+corregir y re-etiquetar; los paquetes ya publicados en GitHub Packages no se borran
+(inmutables), por eso el ensayo `dry_run` es obligatorio antes del primer tag.
