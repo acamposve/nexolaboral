@@ -46,6 +46,8 @@ public sealed class RegistrationService : IRegistrationService
         }
 
         string normalizedEmail = EmailPolicy.Normalize(email);
+        this.context.EnableIdentityLookup();
+
         bool duplicate = await this.context.AppUsers
             .IgnoreQueryFilters()
             .AnyAsync(user => user.NormalizedEmail == normalizedEmail, cancellationToken);

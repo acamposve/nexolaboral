@@ -1,3 +1,4 @@
+using Bplaboral.Application.Tenancy;
 using Bplaboral.Domain.Companies;
 using Bplaboral.Domain.Identity;
 using Bplaboral.Domain.Tenancy;
@@ -61,7 +62,9 @@ internal static class Program
             .UseNpgsql(connection)
             .Options;
 
-        await using var dbContext = new BplaboralDbContext(options);
+        await using var dbContext = new BplaboralDbContext(
+            options,
+            new FixedAccessor(new TenantContext(true, true, null, null)));
 
         // Deterministic synthetic identity: the seed is idempotent for the fixed email.
         string normalizedEmail = email.Trim().ToLowerInvariant();
@@ -182,5 +185,10 @@ internal static class Program
     {
         int index = Array.IndexOf(args, name);
         return index >= 0 && index + 1 < args.Length ? args[index + 1] : null;
+    }
+
+    private sealed class FixedAccessor(ITenantContext current) : ITenantContextAccessor
+    {
+        public ITenantContext Current { get; } = current;
     }
 }

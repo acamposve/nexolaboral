@@ -1,3 +1,5 @@
+using Bplaboral.Application.Tenancy;
+using Bplaboral.Domain.Tenancy;
 using Bplaboral.Infrastructure.Persistence;
 
 using Microsoft.EntityFrameworkCore;
@@ -109,7 +111,9 @@ internal sealed class PostgresTestDatabase : IAsyncDisposable
         var builder = new DbContextOptionsBuilder<BplaboralDbContext>();
         builder.UseBplaboralNpgsql(options);
 
-        return new BplaboralDbContext(builder.Options);
+        return new BplaboralDbContext(
+            builder.Options,
+            new FixedAccessor(new TenantContext(true, true, null, null)));
     }
 
     /// <summary>Builds a context bound to an explicit tenant context (isolation tests).</summary>

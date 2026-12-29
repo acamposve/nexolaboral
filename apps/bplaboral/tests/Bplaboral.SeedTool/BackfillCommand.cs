@@ -57,7 +57,9 @@ internal static class BackfillCommand
             .UseNpgsql(connection)
             .Options;
 
-        await using var dbContext = new BplaboralDbContext(options);
+        await using var dbContext = new BplaboralDbContext(
+            options,
+            new FixedTenantAccessor(new TenantContext(true, false, SyntheticTenantId, TenantKind.Customer)));
 
         Tenant? tenant = await dbContext.Tenants
             .IgnoreQueryFilters()

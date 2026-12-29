@@ -21,7 +21,7 @@
 | Provider + migrations-assembly configuration in one place | `src/Bplaboral.Infrastructure/Persistence/PersistenceConfiguration.cs` |
 | Design-time factory for `dotnet ef` (no web host, no credentials) | `src/Bplaboral.Infrastructure/Persistence/BplaboralDbContextFactory.cs` |
 | Composition-root registration (conditional) | `src/Bplaboral.Web/Configuration/PersistenceServiceCollectionExtensions.cs` |
-| Baseline + `AddValuationScoreSnapshots` + `AddTenantFoundation` + `AddIdentityTrial` + `AddCompanyOnboarding` + `AddCompanyProfileScales` + `AddDepartmentScope` + `AddUserAdministration` + `AddReferenceCatalogAdmin` + `AddValuationAndBands` + `AddAnnualBandParameters` migrations | `src/Bplaboral.Infrastructure/Migrations/` |
+| Baseline + `AddValuationScoreSnapshots` + `AddTenantFoundation` + `AddIdentityTrial` + `AddCompanyOnboarding` + `AddCompanyProfileScales` + `AddDepartmentScope` + `AddUserAdministration` + `AddReferenceCatalogAdmin` + `AddValuationAndBands` + `AddAnnualBandParameters` + `AddTenantRowLevelSecurity` migrations | `src/Bplaboral.Infrastructure/Migrations/` |
 | Pinned EF tooling (`dotnet-ef` 10.0.15) | `.config/dotnet-tools.json` |
 | Aspire injection of the documented key | `src/Bplaboral.AppHost/AppHost.cs` |
 
@@ -120,7 +120,11 @@ Export the variable before any command that touches a database.
 
 ### 4.1 Baseline and canonical score migration
 
-`InitialInfrastructureBaseline` has empty `Up`/`Down` on purpose; `AddValuationScoreSnapshots` adds `valuation_score_snapshots`; `AddTenantFoundation` adds the Slice 1 `tenants` and `catalog_items` tables (bigint identity for catalog rows, legacy-preserved bigint tenant ids, bounded strings, `timestamptz`, explicit tenant kind); `AddIdentityTrial` adds `app_users` and the `tenant_id_seq` for new customer ids; `AddCompanyOnboarding` adds the company, sector/product link and default-matrix tables; `AddCompanyProfileScales` adds salary-scale headers/bands and the profile audit trail; `AddDepartmentScope` adds departments and tenant-consistent user grants; `AddUserAdministration` adds the user-management audit trail; `AddReferenceCatalogAdmin` adds `catalog_items.NormalizedName` and its unique index. The baseline journal remains EF Core's own table:
+`InitialInfrastructureBaseline` has empty `Up`/`Down` on purpose; `AddValuationScoreSnapshots` adds `valuation_score_snapshots`; `AddTenantFoundation` adds the Slice 1 `tenants` and `catalog_items` tables (bigint identity for catalog rows, legacy-preserved bigint tenant ids, bounded strings, `timestamptz`, explicit tenant kind); `AddIdentityTrial` adds `app_users` and the `tenant_id_seq` for new customer ids; `AddCompanyOnboarding` adds the company, sector/product link and default-matrix tables; `AddCompanyProfileScales` adds salary-scale headers/bands and the profile audit trail; `AddDepartmentScope` adds departments and tenant-consistent user grants; `AddUserAdministration` adds the user-management audit trail; `AddReferenceCatalogAdmin` adds `catalog_items.NormalizedName` and its unique index. The later
+`AddTenantRowLevelSecurity` migration enables and forces RLS on all 53 application tables and adds
+the `tenant_isolation` policies; see [docs/platform-entitlements.md](../platform-entitlements.md)
+for the inventory, session settings, role requirements and integration tests. The baseline journal
+remains EF Core's own table:
 
 ```sql
 CREATE TABLE IF NOT EXISTS "__EFMigrationsHistory" (

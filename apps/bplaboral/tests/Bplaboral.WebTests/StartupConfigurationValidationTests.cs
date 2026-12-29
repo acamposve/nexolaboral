@@ -69,6 +69,22 @@ public sealed class StartupConfigurationValidationTests
     }
 
     [Fact]
+    public void PlatformEntitlementsEnabledWithoutToken_FailsStartupWithConstantCode()
+    {
+        Dictionary<string, string?> values = CompleteProductionConfiguration();
+        values["Platform:Entitlements:Enabled"] = "true";
+        values["Platform:Entitlements:BaseUrl"] = "https://platform.example.test";
+
+        Exception failure = CaptureStartupFailure(values);
+
+        Assert.Contains(
+            PlatformEntitlementsServiceCollectionExtensions.IncompleteConfiguration,
+            failure.ToString(),
+            StringComparison.Ordinal);
+        AssertSafeFailure(failure);
+    }
+
+    [Fact]
     public async Task LocalDevelopment_WithCompleteDefaults_Starts()
     {
         using WebApplicationFactory<Program> factory = new WebApplicationFactory<Program>()

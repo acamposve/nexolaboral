@@ -46,6 +46,8 @@ public sealed class AuthenticationService : IUserAuthenticationService
         }
 
         string normalizedEmail = Normalize(email);
+        this.context.EnableIdentityLookup();
+
         AppUser? user = await this.context.AppUsers
             .IgnoreQueryFilters()
             .SingleOrDefaultAsync(candidate => candidate.NormalizedEmail == normalizedEmail, cancellationToken);
