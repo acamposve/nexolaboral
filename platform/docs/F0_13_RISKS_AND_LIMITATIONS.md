@@ -19,10 +19,15 @@ tablas compartidas o FKs entre apps).
 
 | Repo | `origin/main` | Integración F1 |
 |---|---|---|
-| `acamposve/nexolaboral-platform` | `c0cd888` (PR #14) | Base de esta rama |
-| `acamposve/convencion-aspire-ai` | `71525f1` (PR #175) | Gate del worker integrado; SDK vendoreado @ `c0cd888` |
-| `acamposve/avila-erp` | `902395c` (PR #52) | Command guards + gate; SDK vendoreado @ `c0cd888` |
-| `acamposve/bp-laboral` | `dfcbfc6` (PR #102) | **PR #103 (RLS + gate) sigue abierto**: checks en verde, mergeable, sin merge |
+| `acamposve/nexolaboral-platform` | `c8c4bf4` (PR #15) | Runbook de smoke F1 y roadmap de convergencia en `main` |
+| `acamposve/convencion-aspire-ai` | PR #175 merged 2026-12-29 | Gate del worker integrado; SDK vendoreado |
+| `acamposve/avila-erp` | PR #52 merged 2026-12-29 | Command guards + gate; SDK vendoreado |
+| `acamposve/bp-laboral` | PR #103 merged 2026-12-29 | RLS de tenant + gate del SDK en `main` |
+
+Actualización (rama `docs/f1-stage-smoke-evidence`): los cuatro PRs de F1 están merged (merges
+manuales del owner). La ejecución del runbook en el droplet sigue pendiente por entorno; el
+paquete de evidencia con precondiciones faltantes (P1–P9) y el borrador de reporte está en
+`docs/F1_STAGE_SMOKE_EVIDENCE.md`.
 
 ## Matriz local (misma que CI, HEAD de la rama)
 
@@ -60,7 +65,10 @@ descripción del PR para no mover el HEAD verificado con un commit adicional.
 
 1. **El runbook no se ejecutó en el droplet real.** Fija pasos y criterios; la evidencia (status,
    correlation ids, tiempos) debe adjuntarse al PR de admisión. Hasta entonces F1 en stage no
-   está verificado end-to-end.
+   está verificado end-to-end. La ejecución en vivo quedó bloqueada por entorno en la preparación
+   del 2026-12-29 (sin acceso SSH al droplet, sin `deploy/.env`, sin imagen de Ávila); las
+   precondiciones faltantes P1–P9 y el borrador de reporte están en
+   `docs/F1_STAGE_SMOKE_EVIDENCE.md`.
 2. **Latencia de activación del kill switch = TTL de la última decisión permitida.** El SDK no
    cachea decisiones de kill switch, pero un `allowed` cacheado sigue vigente hasta
    `CacheTtlSeconds` (30 s por defecto, techo 60 s) por proceso. La desactivación es inmediata.
@@ -72,11 +80,14 @@ descripción del PR para no mover el HEAD verificado con un commit adicional.
    el guard desactivado, el guard de plataforma y la política de configuración, pero ninguno
    resuelve `ICommandEntitlementGuard` desde el contenedor con `Enabled=true` y afirma que no es
    `DisabledCommandEntitlementGuard`. El runbook §6.3 lo cubre en stage; el test debe agregarse en
-   un PR de `avila-erp` (fuera de este PR).
+   un PR de `avila-erp` (fuera de este PR). Con `Enabled=true` y configuración válida el guard
+   activo debe ser `PlatformCommandEntitlementGuard`; `DisabledCommandEntitlementGuard` sólo
+   corresponde a `Enabled=false` (permite con `source: "disabled"`).
 4. **Ávila no es desplegable en el droplet.** No tiene Dockerfile ni servicio Compose; §6 se
    ejecuta con Ávila corriendo donde su owner lo despliegue, apuntando al stage de plataforma.
-5. **bp-laboral PR #103 abierto.** La integración de BP Laboral no está en su `main`; el runbook
-   no la incluye y el roadmap la marca como criterio de salida de la fase F1.
+5. **bp-laboral PR #103 merged (2026-12-29).** La integración de BP Laboral ya está en su `main`;
+   el runbook no la incluye todavía en sus pasos y el roadmap la marca como criterio de salida de
+   la fase F1.
 6. **Tokens puente de vida corta.** Operator y service tokens expiran en ≤ 900 s
    (`MaxLifetimeSeconds`). El worker de Convenciones con token estático queda fail-closed (401) al
    vencer; la emisión/rotación automática a `ServiceTokenFile` sigue pendiente (ADR-001, OIDC).
