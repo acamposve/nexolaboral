@@ -1,0 +1,161 @@
+name: Backend quality
+
+on:
+  push:
+    branches:
+      - main
+  pull_request:
+    branches:
+      - main
+
+permissions:
+  contents: read
+
+jobs:
+  quality:
+    name: Backend quality & tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+
+    # dotnet restore pulls NexoLaboral.Entitlements.Client from GitHub Packages (nuget.config);
+    # GITHUB_TOKEN needs packages: read for that feed.
+    permissions:
+      contents: read
+      packages: read
+
+    # Ephemeral PostgreSQL for the persistence integration tests (T0-07a).
+    # - Explicit patch tag: never `latest`. It is the same image the Aspire AppHost
+    #   provisions locally, so CI and local composition agree.
+    # - The user and password below are a FIXED, CI-ONLY credential pair. They are
+    #   literal values on purpose: the instance is a container that lives for one job,
+    #   holds no data of any value, has no volume, and cannot be reached from outside
+    #   the runner. They grant no access to any other system, so moving them to GitHub
+    #   secrets would add indirection without adding protection.
+    # - Never reuse this pair outside this throwaway service.
+    # - The service has no volume: destroying the runner destroys the data.
+    services:
+      postgres:
+        image: postgres:18.6
+        env:
+          POSTGRES_USER: bplaboral_ci
+          POSTGRES_PASSWORD: bplaboral_ci_ephemeral
+          POSTGRES_DB: bplaboral_ci
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U bplaboral_ci -d bplaboral_ci"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 12
+          --health-start-period 10s
+
+    env:
+      # The tests create and drop their own uniquely named databases on this instance
+      # (see docs/migration/PERSISTENCE_BASELINE.md). Nothing shared is ever touched.
+      BPLABORAL_TEST_POSTGRES: "Host=127.0.0.1;Port=5432;Username=bplaboral_ci;Password=bplaboral_ci_ephemeral;Database=bplaboral_ci"
+      # Turns a missing or unreachable server into a failed test run instead of a skip,
+      # so this pipeline can never report green while the PostgreSQL tests were skipped.
+      BPLABORAL_REQUIRE_POSTGRES: "1"
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup .NET
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: "11.0.x"
+          # nuget.config maps NexoLaboral.* to GitHub Packages; this injects the GITHUB_TOKEN as
+          # credentials for that feed only (no token is written to any tracked file).
+          source-url: https://nuget.pkg.github.com/acamposve/index.json
+        env:
+          NUGET_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Wait for PostgreSQL to accept connections
+        run: |
+          for attempt in {1..30}; do
+            if (echo > /dev/tcp/127.0.0.1/5432) 2>/dev/null; then
+              echo "PostgreSQL accepted a connection on attempt ${attempt}."
+              exit 0
+            fi
+            sleep 2
+          done
+          echo "PostgreSQL did not accept a connection within 60 seconds." >&2
+          exit 1
+
+      - name: Restore (locked)
+        run: dotnet restore BPlaboral.slnx --locked-mode
+        env:
+          CI: true
+
+      - name: Verify scanner and evidence-tool tests
+        run: |
+          mkdir -p artifacts/security
+          python3 scripts/test_scanners.py > artifacts/security/scanner-tests.log 2>&1
+          python3 scripts/test_reconcile_evidence.py > artifacts/security/reconcile-evidence-tests.log 2>&1
+
+      - name: Secret scan
+        run: |
+          mkdir -p artifacts/security
+          python3 scripts/scan_secrets.py > artifacts/security/secrets.log 2>&1
+
+      - name: PII scan
+        run: |
+          mkdir -p artifacts/security
+          python3 scripts/scan_pii.py > artifacts/security/pii.log 2>&1
+
+      - name: Validate signed table dispositions
+        run: |
+          mkdir -p artifacts/security
+          python3 scripts/check_table_dispositions.py > artifacts/security/table-dispositions.log 2>&1
+
+      - name: Dependency vulnerability audit
+        run: |
+          mkdir -p artifacts/security
+          dotnet list BPlaboral.slnx package --vulnerable --include-transitive --format json > artifacts/security/vulnerabilities.json
+          python3 scripts/check_vulnerabilities.py artifacts/security/vulnerabilities.json > artifacts/security/vulnerabilities-check.log 2>&1
+
+      - name: Migration drift check
+        run: |
+          mkdir -p artifacts/migration
+          dotnet tool restore
+          dotnet ef migrations has-pending-model-changes --project src/Bplaboral.Infrastructure --startup-project src/Bplaboral.Infrastructure > artifacts/migration/drift.log 2>&1
+
+      - name: Backup/restore drill
+        run: |
+          mkdir -p artifacts/operations
+          python3 scripts/backup_restore_drill.py > artifacts/operations/backup-restore.json 2>&1
+
+      - name: Verify formatting
+        run: dotnet format BPlaboral.slnx --verify-no-changes --no-restore
+
+      - name: Build Debug
+        run: dotnet build BPlaboral.slnx --no-restore --configuration Debug -warnaserror
+
+      - name: Build Release
+        run: dotnet build BPlaboral.slnx --no-restore --configuration Release -warnaserror
+
+      - name: Test
+        run: >-
+          dotnet test BPlaboral.slnx --no-build --configuration Release
+          --filter "Category!=Accessibility"
+          --logger trx --results-directory TestResults
+
+      # Acceptance criterion for T0-07a: this pipeline must never report green while
+      # tests were skipped. The guard inside the tests already turns a missing server
+      # into a failure; this step makes the criterion enforceable no matter which
+      # mechanism a future change might use to skip them. The script fails when there
+      # is no TRX file to inspect, when a TRX file cannot be parsed, and when any
+      # result is NotExecuted.
+      - name: Assert no test was skipped
+        run: python3 scripts/verify_trx_results.py TestResults
+
+      - name: Upload quality and security evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: backend-quality-${{ github.run_id }}-${{ github.run_attempt }}
+          path: |
+            TestResults
+            artifacts
+          retention-days: 14

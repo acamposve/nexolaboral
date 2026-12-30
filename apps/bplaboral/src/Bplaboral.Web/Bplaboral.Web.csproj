@@ -1,0 +1,42 @@
+<Project Sdk="Microsoft.NET.Sdk.Web">
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.AspNetCore.OpenApi" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\Bplaboral.Application\Bplaboral.Application.csproj" />
+    <ProjectReference Include="..\Bplaboral.Infrastructure\Bplaboral.Infrastructure.csproj" />
+    <ProjectReference Include="..\Bplaboral.Domain\Bplaboral.Domain.csproj" />
+    <ProjectReference Include="..\Bplaboral.ServiceDefaults\Bplaboral.ServiceDefaults.csproj" />
+  </ItemGroup>
+
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+  </PropertyGroup>
+
+  <!-- F0 (ADR 0003): emit the /api/v1 OpenAPI contract document at build time so the
+       frontend can generate its TypeScript client types without running the server
+       (Microsoft.AspNetCore.OpenApi 10.0.15). The document is written to the output
+       directory; the committed copy under frontend/ is refreshed by `dotnet build`. -->
+  <Target Name="WriteOpenApiDocument" AfterTargets="Build" Condition="'$(Configuration)' == 'Debug'">
+    <Exec Command="dotnet &quot;$(MSBuildProjectDirectory)\$(OutputPath)Bplaboral.Web.dll&quot; --write-openapi &quot;$(MSBuildProjectDirectory)\$(OutputPath)openapi.json&quot;" />
+  </Target>
+
+  <!-- A-004: copy the generated Vite output into the web root before static asset discovery.
+       The folder is git-ignored; dist/ itself is never committed. -->
+  <Target Name="CopySpaToWebRoot" BeforeTargets="Build" Condition="Exists('$(MSBuildProjectDirectory)/../../frontend/dist/index.html')">
+    <!-- The Vite output is fingerprinted: index.html names one hashed bundle per build. Copying on
+         top of a previous build left stale assets behind, and the static-web-assets manifest — which
+         is computed before this target runs — could keep describing the old hash. Clearing the
+         folder keeps disk, manifest and HTML in agreement. -->
+    <RemoveDir Directories="$(MSBuildProjectDirectory)/wwwroot/app" />
+    <ItemGroup>
+      <SpaRootFiles Include="$(MSBuildProjectDirectory)/../../frontend/dist/**/*" />
+    </ItemGroup>
+    <Copy SourceFiles="@(SpaRootFiles)" DestinationFiles="@(SpaRootFiles->'$(MSBuildProjectDirectory)/wwwroot/app/%(RecursiveDir)%(Filename)%(Extension)')" SkipUnchangedFiles="true" />
+  </Target>
+
+</Project>
