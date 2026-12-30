@@ -4,8 +4,8 @@
 optional entitlements gate are in place; the platform-side app/tenant/mapping/token provisioning
 and the bounded stage verification remain external to this repository.
 
-**Contract:** `acamposve/nexolaboral-platform` at `c0cd888`,
-`docs/SDK_INTEGRATION_CONTRACT.md`, `docs/adr/ADR-002-tenancy-and-rls.md` §3 and
+**Contract:** `acamposve/nexolaboral-platform` SDK `1.0.0` (tag `sdk-v1.0.0`; contract base
+`c0cd888`), `docs/SDK_INTEGRATION_CONTRACT.md`, `docs/adr/ADR-002-tenancy-and-rls.md` §3 and
 `docs/F1_STAGE_ADMISSION_CHECKLIST.md` §2. PostgreSQL is the only database; the platform control
 plane is reached only through the HTTPS entitlements API. There is no shared table, no cross-app
 foreign key and no direct platform-database connection.
@@ -65,12 +65,20 @@ contract, not a general tenant bypass.
 
 ## 2. SDK integration
 
-The reference .NET client is vendored from
-`acamposve/nexolaboral-platform@c0cd888`,
-`sdk/dotnet/NexoLaboral.Entitlements.Client/EntitlementsClient.cs`, at
-[`src/Bplaboral.Application/Entitlements/EntitlementsClient.cs`](../src/Bplaboral.Application/Entitlements/EntitlementsClient.cs).
-The only adaptation is the namespace `Bplaboral.Application.Entitlements`; the public API and
-contract behavior are unchanged.
+The reference .NET client is consumed as the official **`NexoLaboral.Entitlements.Client` 1.0.0**
+package (exact version, no floating ranges) published to GitHub Packages from
+`acamposve/nexolaboral-platform` tag `sdk-v1.0.0`. It replaced the previously vendored copy
+(`EntitlementsClient.cs` @ `c0cd888`, deleted) via `PackageReference` in
+[`src/Bplaboral.Application/Bplaboral.Application.csproj`](../src/Bplaboral.Application/Bplaboral.Application.csproj)
+(version pinned in `Directory.Packages.props`). The package namespace is
+`NexoLaboral.Entitlements.Client`; the public API and contract behavior are unchanged.
+
+- Feed: `nuget.config` maps only `NexoLaboral.*` to
+  `https://nuget.pkg.github.com/acamposve/index.json`; everything else keeps resolving from
+  nuget.org. No credentials live in the file. CI authenticates with `GITHUB_TOKEN`
+  (`packages: read`) via `setup-dotnet` `source-url`; local and Docker builds need a token with
+  `read:packages` out of band (user-level `nuget.config` or BuildKit secret) or `dotnet restore`
+  fails with 401 against `nuget.pkg.github.com`.
 
 - Cache key: `(app, tenant, capability)` read from the current service token payload; the client
   defaults to a 30 s TTL clamped at 60 s.
@@ -204,5 +212,8 @@ Executed on `feat/f1-nexolaboral-rls-and-sdk-prep` with .NET SDK 11.0.100 and a 
    verified with the platform smoke checklist before admission.
 9. **Role provisioning is manual.** The migration does not create `bplaboral_app` or its password;
    the operator must satisfy the no-superuser/no-owner/NOBYPASSRLS requirements and grants.
-10. **Vendored SDK drift.** The client is a copy with provenance from `c0cd888`; a future platform
-    SDK change must be re-vendored and the header/docs updated until a package is published.
+10. **SDK consumed as a package (vendoring removed).** The vendored copy was replaced by the
+    official `NexoLaboral.Entitlements.Client` **1.0.0** package (exact version, no floating
+    ranges) from GitHub Packages. Future SDK changes are consumed by bumping the pinned version
+    in `Directory.Packages.props` (plus the lock files), not by re-vendoring. Local and Docker
+    builds need a `read:packages` token out of band; see §2.

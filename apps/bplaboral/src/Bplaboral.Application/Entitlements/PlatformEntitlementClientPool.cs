@@ -1,5 +1,7 @@
 using System.Collections.Concurrent;
 
+using NexoLaboral.Entitlements.Client;
+
 namespace Bplaboral.Application.Entitlements;
 
 /// <summary>

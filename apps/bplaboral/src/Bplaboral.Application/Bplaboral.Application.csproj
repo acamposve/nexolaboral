@@ -1,6 +1,10 @@
 ﻿<Project Sdk="Microsoft.NET.Sdk">
 
   <ItemGroup>
+    <PackageReference Include="NexoLaboral.Entitlements.Client" />
+  </ItemGroup>
+
+  <ItemGroup>
     <ProjectReference Include="..\Bplaboral.Domain\Bplaboral.Domain.csproj" />
   </ItemGroup>
 

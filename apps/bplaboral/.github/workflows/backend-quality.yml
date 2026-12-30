@@ -17,6 +17,12 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 20
 
+    # dotnet restore pulls NexoLaboral.Entitlements.Client from GitHub Packages (nuget.config);
+    # GITHUB_TOKEN needs packages: read for that feed.
+    permissions:
+      contents: read
+      packages: read
+
     # Ephemeral PostgreSQL for the persistence integration tests (T0-07a).
     # - Explicit patch tag: never `latest`. It is the same image the Aspire AppHost
     #   provisions locally, so CI and local composition agree.
@@ -59,6 +65,11 @@ jobs:
         uses: actions/setup-dotnet@v4
         with:
           dotnet-version: "11.0.x"
+          # nuget.config maps NexoLaboral.* to GitHub Packages; this injects the GITHUB_TOKEN as
+          # credentials for that feed only (no token is written to any tracked file).
+          source-url: https://nuget.pkg.github.com/acamposve/index.json
+        env:
+          NUGET_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Wait for PostgreSQL to accept connections
         run: |

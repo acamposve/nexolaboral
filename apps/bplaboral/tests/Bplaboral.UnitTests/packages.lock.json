@@ -419,7 +419,8 @@
       "bplaboral.application": {
         "type": "Project",
         "dependencies": {
-          "Bplaboral.Domain": "[1.0.0, )"
+          "Bplaboral.Domain": "[1.0.0, )",
+          "NexoLaboral.Entitlements.Client": "[1.0.0, )"
         }
       },
       "bplaboral.domain": {
@@ -457,6 +458,12 @@
           "Microsoft.Extensions.Http": "10.0.12",
           "Microsoft.Extensions.ServiceDiscovery.Abstractions": "10.10.0"
         }
+      },
+      "NexoLaboral.Entitlements.Client": {
+        "type": "CentralTransitive",
+        "requested": "[1.0.0, )",
+        "resolved": "1.0.0",
+        "contentHash": "KQ/xHaxYLvdUSkgkIJpdwxYj3q5mJaZbogHf+2LP2mbgxcsJPj1O+c7uHhtz5FjeCahD5ItHsvEFjh1Rfpce8w=="
       },
       "OpenTelemetry.Exporter.OpenTelemetryProtocol": {
         "type": "CentralTransitive",

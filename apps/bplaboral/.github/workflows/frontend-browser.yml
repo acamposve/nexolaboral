@@ -55,6 +55,12 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 20
 
+    # dotnet restore pulls NexoLaboral.Entitlements.Client from GitHub Packages (nuget.config);
+    # GITHUB_TOKEN needs packages: read for that feed.
+    permissions:
+      contents: read
+      packages: read
+
     # Authenticated axe provisioning (A-002 synthetic-only): an ephemeral PostgreSQL
     # service container lets the app start fail-closed and the authenticated axe fixture
     # run without SKIP. The credential pair is a fixed, CI-only throwaway (same policy as
@@ -87,6 +93,11 @@ jobs:
         uses: actions/setup-dotnet@v4
         with:
           dotnet-version: "11.0.x"
+          # nuget.config maps NexoLaboral.* to GitHub Packages; this injects the GITHUB_TOKEN as
+          # credentials for that feed only (no token is written to any tracked file).
+          source-url: https://nuget.pkg.github.com/acamposve/index.json
+        env:
+          NUGET_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
       # UI-6 is complete: the product UI is the React SPA, and the Web project copies
       # frontend/dist into its web root only when dist exists. The browser job therefore builds it,
