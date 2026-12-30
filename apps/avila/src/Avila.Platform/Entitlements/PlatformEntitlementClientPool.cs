@@ -1,6 +1,8 @@
+using NexoLaboral.Entitlements.Client;
+
 namespace Avila.Platform.Entitlements;
 
-/// <summary>Abstraction over the vendored SDK client so tests can stub the transport.</summary>
+/// <summary>Abstraction over the SDK client so tests can stub the transport.</summary>
 public interface IPlatformEntitlementClient : IDisposable
 {
     Task<EntitlementDecision> EvaluateAsync(
@@ -10,8 +12,8 @@ public interface IPlatformEntitlementClient : IDisposable
 }
 
 /// <summary>
-/// Wraps the vendored <see cref="EntitlementsClient"/> behind the testable interface. The SDK
-/// client supplies the cache scoped by (app, tenant, capability), fail-closed behavior and the
+/// Wraps the official <see cref="EntitlementsClient"/> package behind the testable interface. The
+/// SDK client supplies the cache scoped by (app, tenant, capability), fail-closed behavior and the
 /// kill-switch no-cache rule.
 /// </summary>
 public sealed class SdkEntitlementsClientAdapter : IPlatformEntitlementClient

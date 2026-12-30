@@ -1,5 +1,7 @@
 using Avila.Platform.Tenancy;
 
+using NexoLaboral.Entitlements.Client;
+
 namespace Avila.Platform.Entitlements;
 
 /// <summary>

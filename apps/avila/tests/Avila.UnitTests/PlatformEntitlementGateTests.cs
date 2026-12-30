@@ -4,10 +4,12 @@ using System.Text.Json;
 using Avila.Platform.Entitlements;
 using Avila.Platform.Tenancy;
 
+using NexoLaboral.Entitlements.Client;
+
 namespace Avila.UnitTests;
 
 /// <summary>
-/// Contract tests for the vendored NexoLaboral entitlements client and the Ávila gate:
+/// Contract tests for the official NexoLaboral entitlements client package and the Ávila gate:
 /// fail-closed, kill-switch non-caching, cache scope by (app, tenant, capability) and
 /// X-Correlation-ID propagation (docs/SDK_INTEGRATION_CONTRACT.md).
 /// </summary>

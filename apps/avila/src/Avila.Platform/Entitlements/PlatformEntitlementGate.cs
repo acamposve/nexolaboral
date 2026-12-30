@@ -1,3 +1,5 @@
+using NexoLaboral.Entitlements.Client;
+
 namespace Avila.Platform.Entitlements;
 
 /// <summary>
@@ -16,10 +18,11 @@ public interface IPlatformEntitlementGate
 }
 
 /// <summary>
-/// F1 gate over the vendored NexoLaboral client. The configuration is optional and disabled by
-/// default. It validates the capability's app prefix, resolves the service token on every
-/// evaluation and returns a fail-closed decision on any local or network failure. The tenant
-/// identity lives in the signed service token; it is never accepted from a request field.
+/// F1 gate over the official NexoLaboral.Entitlements.Client package (1.0.0, GitHub Packages).
+/// The configuration is optional and disabled by default. It validates the capability's app
+/// prefix, resolves the service token on every evaluation and returns a fail-closed decision on
+/// any local or network failure. The tenant identity lives in the signed service token; it is
+/// never accepted from a request field.
 /// </summary>
 public sealed class PlatformEntitlementGate(
     PlatformEntitlementsOptions options,

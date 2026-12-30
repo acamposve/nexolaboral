@@ -5,6 +5,11 @@
   </ItemGroup>
 
   <ItemGroup>
+    <!-- Official reference client for POST /v1/entitlements/evaluate, published from
+         acamposve/nexolaboral-platform (tag sdk-v1.0.0). Pinned exact version, no floating
+         ranges: the SDK version is the contract version (docs/platform-entitlements.md).
+         Restores from the nexolaboral-github source mapped in nuget.config. -->
+    <PackageReference Include="NexoLaboral.Entitlements.Client" Version="1.0.0" />
     <PackageReference Include="Microsoft.EntityFrameworkCore.Design" Version="10.0.3">
       <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
       <PrivateAssets>all</PrivateAssets>
