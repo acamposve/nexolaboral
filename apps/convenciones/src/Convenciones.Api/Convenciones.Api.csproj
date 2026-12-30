@@ -1,0 +1,37 @@
+<Project Sdk="Microsoft.NET.Sdk.Web">
+
+  <PropertyGroup>
+    <RootNamespace>Convenciones.Api</RootNamespace>
+    <!-- WebApplicationFactory<Program> in the integration tests needs the entry point visible. -->
+    <GenerateDocumentationFile>false</GenerateDocumentationFile>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\Convenciones.Agreements\Convenciones.Agreements.csproj" />
+    <ProjectReference Include="..\Convenciones.Catalog\Convenciones.Catalog.csproj" />
+    <ProjectReference Include="..\Convenciones.Clauses\Convenciones.Clauses.csproj" />
+    <ProjectReference Include="..\Convenciones.Comparison\Convenciones.Comparison.csproj" />
+    <ProjectReference Include="..\Convenciones.Documents\Convenciones.Documents.csproj" />
+    <ProjectReference Include="..\Convenciones.Identity\Convenciones.Identity.csproj" />
+    <ProjectReference Include="..\Convenciones.Legal\Convenciones.Legal.csproj" />
+    <ProjectReference Include="..\Convenciones.Negotiation\Convenciones.Negotiation.csproj" />
+    <ProjectReference Include="..\Convenciones.Publishing\Convenciones.Publishing.csproj" />
+    <ProjectReference Include="..\Convenciones.Administration\Convenciones.Administration.csproj" />
+    <ProjectReference Include="..\Convenciones.ServiceDefaults\Convenciones.ServiceDefaults.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.EntityFrameworkCore" />
+    <PackageReference Include="Microsoft.EntityFrameworkCore.Design">
+      <PrivateAssets>all</PrivateAssets>
+      <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
+    </PackageReference>
+    <PackageReference Include="Npgsql.EntityFrameworkCore.PostgreSQL" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="Convenciones.IntegrationTests" />
+    <InternalsVisibleTo Include="Convenciones.UnitTests" />
+  </ItemGroup>
+
+</Project>

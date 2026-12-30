@@ -1,0 +1,32 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <IsPackable>false</IsPackable>
+    <IsTestProject>true</IsTestProject>
+    <RootNamespace>Convenciones.UnitTests</RootNamespace>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.NET.Test.Sdk" />
+    <PackageReference Include="xunit" />
+    <PackageReference Include="xunit.runner.visualstudio" />
+    <PackageReference Include="Shouldly" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\Convenciones.Identity\Convenciones.Identity.csproj" />
+    <ProjectReference Include="..\..\src\Convenciones.Legal\Convenciones.Legal.csproj" />
+    <ProjectReference Include="..\..\src\Convenciones.Negotiation\Convenciones.Negotiation.csproj" />
+    <ProjectReference Include="..\..\src\Convenciones.Publishing\Convenciones.Publishing.csproj" />
+    <ProjectReference Include="..\..\src\Convenciones.Administration\Convenciones.Administration.csproj" />
+    <ProjectReference Include="..\..\src\Convenciones.Ai\Convenciones.Ai.csproj" />
+    <ProjectReference Include="..\..\src\Convenciones.Worker\Convenciones.Worker.csproj" />
+    <ProjectReference Include="..\..\tools\Convenciones.Evaluation\Convenciones.Evaluation.csproj" />
+    <ProjectReference Include="..\..\tools\Convenciones.LoadTest\Convenciones.LoadTest.csproj" />
+  </ItemGroup>
+
+</Project>

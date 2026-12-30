@@ -1,0 +1,103 @@
+name: convenciones
+
+# Single droplet, published ports (80/443). Caddy terminates TLS; nginx and the API are internal.
+# Caddy is the only process exposed to the internet.
+
+services:
+  api:
+    image: ${API_IMAGE:?API_IMAGE is required}
+    env_file: [.env]
+    restart: unless-stopped
+    expose:
+      - "8080"
+    # Operator probe only. /health/ops reports internal state (queue age, worker heartbeat, database
+    # verdict), so it is published on the droplet's loopback and nowhere else. The public edge answers
+    # 404 for that path (deploy/nginx.conf) and the scheduled probe reads it from 127.0.0.1:8081.
+    # Never change this to "8081:8080" or "0.0.0.0:8081:8080": that would publish diagnostics.
+    ports:
+      - "127.0.0.1:8081:8080"
+    read_only: true
+    tmpfs:
+      - /tmp
+    security_opt:
+      - no-new-privileges:true
+    healthcheck:
+      test: ["CMD-SHELL", "bash -c 'exec 3<>/dev/tcp/127.0.0.1/8080'"]
+      interval: 15s
+      timeout: 3s
+      retries: 10
+      start_period: 30s
+    networks:
+      - internal
+
+  # Background processing. Disabled until the extraction stage exists (#42); the container starts
+  # with the stack so the deployment path is real, but it claims nothing while Worker__Enabled=false.
+  worker:
+    image: ${API_IMAGE:?API_IMAGE is required}
+    entrypoint: ["dotnet", "Convenciones.Worker.dll"]
+    env_file: [.env]
+    environment:
+      Worker__Enabled: "${Worker__Enabled:-false}"
+    restart: unless-stopped
+    read_only: true
+    tmpfs:
+      - /tmp
+    security_opt:
+      - no-new-privileges:true
+    healthcheck:
+      test: ["CMD-SHELL", "test -f /tmp/worker-ready"]
+      interval: 15s
+      timeout: 3s
+      retries: 10
+      start_period: 15s
+    networks:
+      - internal
+  web:
+    image: ${WEB_IMAGE:?WEB_IMAGE is required}
+    restart: unless-stopped
+    expose:
+      - "80"
+    depends_on:
+      api:
+        condition: service_healthy
+    security_opt:
+      - no-new-privileges:true
+    networks:
+      - internal
+
+  caddy:
+    image: caddy:2.8.4-alpine
+    restart: unless-stopped
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    depends_on:
+      web:
+        condition: service_started
+    security_opt:
+      - no-new-privileges:true
+    networks:
+      - internal
+  # One-shot: applies supabase/migrations in order, then the seed. Never started by `up`.
+  migrator:
+    image: ${API_IMAGE:?API_IMAGE is required}
+    entrypoint: ["dotnet", "Convenciones.Migrator.dll"]
+    env_file: [.env]
+    environment:
+      MIGRATIONS_PATH: /app/supabase/migrations
+    profiles: ["tools"]
+    restart: "no"
+    networks:
+      - internal
+
+volumes:
+  caddy_data:
+  caddy_config:
+
+networks:
+  internal:
+    driver: bridge

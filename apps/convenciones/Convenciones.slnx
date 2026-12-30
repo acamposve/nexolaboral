@@ -1,0 +1,29 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/Convenciones.Ai/Convenciones.Ai.csproj" />
+    <Project Path="src/Convenciones.Clauses/Convenciones.Clauses.csproj" />
+    <Project Path="src/Convenciones.Api/Convenciones.Api.csproj" />
+    <Project Path="src/Convenciones.Agreements/Convenciones.Agreements.csproj" />
+    <Project Path="src/Convenciones.AppHost/Convenciones.AppHost.csproj" />
+    <Project Path="src/Convenciones.Backup/Convenciones.Backup.csproj" />
+    <Project Path="src/Convenciones.Catalog/Convenciones.Catalog.csproj" />
+    <Project Path="src/Convenciones.Comparison/Convenciones.Comparison.csproj" />
+    <Project Path="src/Convenciones.Documents/Convenciones.Documents.csproj" />
+    <Project Path="src/Convenciones.Identity/Convenciones.Identity.csproj" />
+    <Project Path="src/Convenciones.Legal/Convenciones.Legal.csproj" />
+    <Project Path="src/Convenciones.Migrator/Convenciones.Migrator.csproj" />
+    <Project Path="src/Convenciones.Negotiation/Convenciones.Negotiation.csproj" />
+    <Project Path="src/Convenciones.Publishing/Convenciones.Publishing.csproj" />
+    <Project Path="src/Convenciones.Administration/Convenciones.Administration.csproj" />
+    <Project Path="src/Convenciones.ServiceDefaults/Convenciones.ServiceDefaults.csproj" />
+    <Project Path="src/Convenciones.Worker/Convenciones.Worker.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/Convenciones.ArchitectureTests/Convenciones.ArchitectureTests.csproj" />
+    <Project Path="tests/Convenciones.IntegrationTests/Convenciones.IntegrationTests.csproj" />
+    <Project Path="tests/Convenciones.UnitTests/Convenciones.UnitTests.csproj" />
+  </Folder>
+  <Folder Name="/tools/">
+    <Project Path="tools/Convenciones.LoadTest/Convenciones.LoadTest.csproj" />
+  </Folder>
+</Solution>
