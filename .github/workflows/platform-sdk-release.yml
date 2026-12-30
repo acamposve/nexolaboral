@@ -1,18 +1,19 @@
-name: SDK release
+name: Platform SDK release
 
-# Controlled SDK publication (docs/SDK_RELEASE_AND_DRIFT.md §2): a release is a tag
-# sdk-v<semver> on this repo. The workflow builds, tests and packages both SDKs, then
-# publishes to GitHub Packages / attaches artifacts. Publishing jobs use the sdk-release
-# environment and its protected-branch policy. Repository token scopes are granted per job.
+# Controlled SDK publication (platform/docs/SDK_RELEASE_AND_DRIFT.md §2). The workflow builds,
+# tests and packages both SDKs, then can publish to GitHub Packages. Publishing jobs use the
+# sdk-release environment and its protected-branch policy. Repository token scopes are granted
+# per job.
+#
+# M5.1: the automatic sdk-v* tag trigger is intentionally disabled until the sdk-release
+# environment and its secrets/variables exist in the new monorepo. Publish manually through
+# workflow_dispatch (dry_run=false); re-enable the tag trigger after recreating the environment.
 #
 # NOTE: `environment:` is only valid at job level in GitHub Actions. The publish steps
 # therefore live in dedicated jobs that require the `sdk-release` environment; the pack
 # jobs (and any dry run) never touch it.
 
 on:
-  push:
-    tags:
-      - "sdk-v*"
   workflow_dispatch:
     inputs:
       dry_run:
@@ -26,6 +27,7 @@ permissions:
 defaults:
   run:
     shell: bash
+    working-directory: platform
 
 jobs:
   validate:
@@ -81,8 +83,9 @@ jobs:
     name: Publish .NET SDK to GitHub Packages
     runs-on: ubuntu-latest
     needs: pack-dotnet
-    # Publish only on a real tag push; a manual dispatch (dry run or not) never publishes.
-    if: ${{ github.event_name == 'push' && !inputs.dry_run }}
+    # Publish only on a manual dispatch with dry_run=false. The sdk-v* tag trigger stays off
+    # until the sdk-release environment and its secrets are recreated.
+    if: ${{ github.event_name == 'workflow_dispatch' && !inputs.dry_run }}
     environment: sdk-release
     permissions:
       packages: write
@@ -96,7 +99,7 @@ jobs:
           dotnet-version: 10.0.x
       - name: Publish to GitHub Packages
         run: |
-          dotnet nuget push "dist/dotnet/*.nupkg" \
+          dotnet nuget push "$GITHUB_WORKSPACE"/dist/dotnet/*.nupkg \
             --source "https://nuget.pkg.github.com/${GITHUB_REPOSITORY_OWNER}/index.json" \
             --api-key "${{ secrets.GITHUB_TOKEN }}" \
             --skip-duplicate
@@ -111,18 +114,18 @@ jobs:
         with:
           node-version: 22
           cache: npm
-          cache-dependency-path: sdk/typescript/package-lock.json
+          cache-dependency-path: platform/sdk/typescript/package-lock.json
       - name: Install, typecheck and test
-        working-directory: sdk/typescript
+        working-directory: platform/sdk/typescript
         run: |
           npm ci
           npx tsc --noEmit
           npx vitest run
       - name: Pack npm tarball
-        working-directory: sdk/typescript
+        working-directory: platform/sdk/typescript
         run: |
-          mkdir -p ../../dist/typescript
-          npm pack --pack-destination ../../dist/typescript
+          mkdir -p "$GITHUB_WORKSPACE/dist/typescript"
+          npm pack --pack-destination "$GITHUB_WORKSPACE/dist/typescript"
       - uses: actions/upload-artifact@v4
         with:
           name: npm-tarball
@@ -133,7 +136,7 @@ jobs:
     name: Publish TypeScript SDK to GitHub Packages
     runs-on: ubuntu-latest
     needs: pack-typescript
-    if: ${{ github.event_name == 'push' && !inputs.dry_run }}
+    if: ${{ github.event_name == 'workflow_dispatch' && !inputs.dry_run }}
     environment: sdk-release
     permissions:
       packages: write
@@ -152,7 +155,7 @@ jobs:
         run: |
           # The tarball was packed from the repo copy; publish it against the GitHub Packages
           # registry explicitly so publishConfig in package.json is not required to point there.
-          npm publish dist/typescript/*.tgz \
+          npm publish "$GITHUB_WORKSPACE"/dist/typescript/*.tgz \
             --registry=https://npm.pkg.github.com \
             --access restricted
 
@@ -178,5 +181,6 @@ jobs:
           gh release create "$GITHUB_REF_NAME" \
             --repo "$GITHUB_REPOSITORY" \
             --title "SDK $GITHUB_REF_NAME" \
-            --notes "SDK release $GITHUB_REF_NAME (docs/SDK_RELEASE_AND_DRIFT.md)." \
-            dist/nuget-package/*.nupkg dist/npm-tarball/*.tgz
+            --notes "Platform SDK release $GITHUB_REF_NAME (platform/docs/SDK_RELEASE_AND_DRIFT.md)." \
+            "$GITHUB_WORKSPACE"/dist/nuget-package/*.nupkg \
+            "$GITHUB_WORKSPACE"/dist/npm-tarball/*.tgz

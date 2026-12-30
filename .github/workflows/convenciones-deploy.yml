@@ -1,4 +1,4 @@
-name: Deploy staging
+name: Convenciones deploy staging
 
 # Manual, gated deployment. A merge to `main` never deploys by itself; an operator must dispatch this
 # workflow with `confirm=deploy` after the merge and the conversation approval. CI remains automatic.
@@ -18,6 +18,10 @@ permissions:
 concurrency:
   group: deploy-staging
   cancel-in-progress: false
+
+defaults:
+  run:
+    working-directory: apps/convenciones
 
 jobs:
   deploy:
@@ -196,7 +200,7 @@ jobs:
       - name: Verify over the public address
         run: |
           set -euo pipefail
-          for i in $(seq 1 20); do
+          for _ in $(seq 1 20); do
             if curl -fsS "https://138-197-15-40.sslip.io/health/ready" >/dev/null; then
               echo "public readiness OK"
               exit 0

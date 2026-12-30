@@ -1,4 +1,4 @@
-name: Staging smoke
+name: Convenciones staging smoke
 
 # Post-deploy, read-only verification. It never changes the worker state and never prints secrets.
 on:
@@ -23,6 +23,10 @@ permissions:
 concurrency:
   group: staging-smoke
   cancel-in-progress: false
+
+defaults:
+  run:
+    working-directory: apps/convenciones
 
 jobs:
   smoke:

@@ -1,4 +1,4 @@
-name: Staging AI exercise
+name: Convenciones staging AI exercise
 
 # One stage per dispatch. Nothing here runs automatically, and each stage requires the matching
 # confirmation value. The worker is never enabled by the exercise itself: use the dedicated
@@ -47,6 +47,10 @@ permissions:
 concurrency:
   group: staging-ai-exercise
   cancel-in-progress: false
+
+defaults:
+  run:
+    working-directory: apps/convenciones
 
 jobs:
   stage:

@@ -1,15 +1,25 @@
-name: Web and accessibility checks
+name: BPlaboral web and accessibility checks
 
 on:
   push:
     branches:
       - main
+    paths:
+      - 'apps/bplaboral/**'
+      - '.github/workflows/bplaboral-frontend-browser.yml'
   pull_request:
     branches:
       - main
+    paths:
+      - 'apps/bplaboral/**'
+      - '.github/workflows/bplaboral-frontend-browser.yml'
 
 permissions:
   contents: read
+
+defaults:
+  run:
+    working-directory: apps/bplaboral
 
 jobs:
   frontend:
@@ -18,7 +28,7 @@ jobs:
     timeout-minutes: 15
     defaults:
       run:
-        working-directory: frontend
+        working-directory: apps/bplaboral/frontend
 
     steps:
       - name: Checkout
@@ -29,7 +39,7 @@ jobs:
       - name: Setup Node
         uses: actions/setup-node@v4
         with:
-          node-version-file: frontend/.nvmrc
+          node-version-file: apps/bplaboral/frontend/.nvmrc
 
       - name: Install (npm ci, lockfile enforced)
         run: npm ci
@@ -105,14 +115,14 @@ jobs:
       - name: Setup Node
         uses: actions/setup-node@v4
         with:
-          node-version-file: frontend/.nvmrc
+          node-version-file: apps/bplaboral/frontend/.nvmrc
 
       - name: Install frontend dependencies (npm ci, lockfile enforced)
-        working-directory: frontend
+        working-directory: apps/bplaboral/frontend
         run: npm ci
 
       - name: Build frontend (Vite → frontend/dist, copied into the web root by the Web build)
-        working-directory: frontend
+        working-directory: apps/bplaboral/frontend
         run: npm run build
 
       - name: Restore (locked)
@@ -147,7 +157,7 @@ jobs:
 
       - name: Check alive endpoint
         run: |
-          for attempt in {1..30}; do
+          for _ in {1..30}; do
             if curl --fail --silent --show-error http://127.0.0.1:5080/alive > /tmp/alive.json; then
               cat /tmp/alive.json
               exit 0
@@ -242,5 +252,5 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: web-accessibility-${{ github.run_id }}-${{ github.run_attempt }}
-          path: TestResults
+          path: apps/bplaboral/TestResults
           retention-days: 14

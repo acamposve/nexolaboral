@@ -1,4 +1,4 @@
-name: Backup (production database)
+name: Convenciones backup (production database)
 
 # Phase 1 of docs/proposals/daily-backup-job.md — the DATABASE ONLY. Document storage is Phase 4 and is
 # deliberately out of this pipeline: `create` runs without `--storage-root`, so no document can enter the
@@ -31,6 +31,10 @@ concurrency:
   group: backup
   cancel-in-progress: false
 
+defaults:
+  run:
+    working-directory: apps/convenciones
+
 jobs:
   selftest:
     name: Pipeline self-test (synthetic database)
@@ -54,7 +58,7 @@ jobs:
 
     env:
       ConnectionStrings__convenciones: Host=localhost;Port=55432;Database=convenciones_selftest;Username=postgres;Password=selftest
-      MIGRATIONS_PATH: ${{ github.workspace }}/supabase/migrations
+      MIGRATIONS_PATH: ${{ github.workspace }}/apps/convenciones/supabase/migrations
 
     steps:
       - uses: actions/checkout@v5
@@ -103,7 +107,7 @@ jobs:
           zstd -d -o set.tar.dec set.tar.zst.dec
           mkdir -p roundtrip
           tar -C roundtrip -xf set.tar.dec
-          dotnet run --project "$GITHUB_WORKSPACE/src/Convenciones.Backup" -c Release --no-build -- \
+          dotnet run --project "$GITHUB_WORKSPACE/apps/convenciones/src/Convenciones.Backup" -c Release --no-build -- \
             verify --directory "$RUNNER_TEMP/roundtrip/set"
 
           # Byte-for-byte: the decrypted set must be the set that went in.

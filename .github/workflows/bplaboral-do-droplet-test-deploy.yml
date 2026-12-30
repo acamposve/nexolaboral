@@ -16,7 +16,7 @@
 #     access, no real data, ever.
 #   - Every remote command is non-interactive and fails the job on error.
 
-name: DO Droplet test deployment
+name: BPlaboral DO Droplet test deployment
 
 on:
   workflow_dispatch:
@@ -46,6 +46,10 @@ permissions:
 concurrency:
   group: do-droplet-test-deployment
   cancel-in-progress: false
+
+defaults:
+  run:
+    working-directory: apps/bplaboral
 
 jobs:
   deploy:
@@ -109,13 +113,13 @@ jobs:
         if: inputs.action == 'deploy'
         uses: actions/setup-node@v4
         with:
-          node-version-file: frontend/.nvmrc
+          node-version-file: apps/bplaboral/frontend/.nvmrc
 
       # ---------- Build (identical to CI so the artifact is the tested artifact) ----------
 
       - name: Build frontend (Vite)
         if: inputs.action == 'deploy'
-        working-directory: frontend
+        working-directory: apps/bplaboral/frontend
         run: |
           npm ci
           npm run build
@@ -205,6 +209,7 @@ jobs:
       - name: Rollback to previous release
         if: inputs.action == 'rollback'
         run: |
+          # shellcheck disable=SC2029
           ssh bplaboral-test "
             set -euo pipefail
             cd $APP_DIR
@@ -224,6 +229,7 @@ jobs:
       - name: Teardown (stop service; manual destruction per plan §4.6)
         if: inputs.action == 'teardown'
         run: |
+          # shellcheck disable=SC2029
           ssh bplaboral-test "
             set -euo pipefail
             sudo systemctl stop $SERVICE_NAME || true
@@ -241,6 +247,7 @@ jobs:
       - name: Upload release
         if: inputs.action == 'deploy'
         run: |
+          # shellcheck disable=SC2029
           ssh bplaboral-test "mkdir -p $APP_DIR/releases"
           timestamp="$(date -u +%Y%m%d%H%M%S)"
           echo "RELEASE_ID=$timestamp" >> "$GITHUB_ENV"
@@ -375,6 +382,7 @@ jobs:
       - name: Ensure bplaboral-web systemd unit
         if: inputs.action == 'deploy'
         run: |
+          # shellcheck disable=SC2029
           # Expected unit definition (no secrets: paths only; the connection string
           # and ASPNETCORE_ENVIRONMENT come from the operator-managed environment
           # file /etc/bplaboral/bplaboral.env, never from this repo or workflow).
@@ -396,13 +404,16 @@ jobs:
           WantedBy=multi-user.target
           UNIT
           # Re-provision only when the remote unit is missing or differs (idempotent).
+          # shellcheck disable=SC2029
           if ! ssh bplaboral-test "cat /etc/systemd/system/$SERVICE_NAME.service 2>/dev/null" | diff -q - /tmp/bplaboral-web.service > /dev/null 2>&1; then
             echo "Installing/updating $SERVICE_NAME.service unit on the Droplet."
+            # shellcheck disable=SC2029
             ssh bplaboral-test "sudo tee /etc/systemd/system/$SERVICE_NAME.service > /dev/null" < /tmp/bplaboral-web.service
             ssh bplaboral-test "sudo systemctl daemon-reload"
           else
             echo "$SERVICE_NAME.service unit already up to date."
           fi
+          # shellcheck disable=SC2029
           sudo_ssh() { ssh bplaboral-test "sudo systemctl $1 $SERVICE_NAME.service"; }
           sudo_ssh enable
           rm -f /tmp/bplaboral-web.service
@@ -410,6 +421,7 @@ jobs:
       - name: Activate release (atomic symlink flip + restart)
         if: inputs.action == 'deploy'
         run: |
+          # shellcheck disable=SC2029
           ssh bplaboral-test "
             set -euo pipefail
             cd $APP_DIR
@@ -439,6 +451,7 @@ jobs:
           PROBE_EMAIL: ${{ secrets.BPLABORAL_TEST_AUTH_EMAIL }}
           PROBE_PASSWORD: ${{ secrets.BPLABORAL_TEST_AUTH_PASSWORD }}
         run: |
+          # shellcheck disable=SC2029
           set -euo pipefail
           # 1. SPA shell loads (same-origin, no Node).
           ssh bplaboral-test "curl --fail --silent http://127.0.0.1:5080/app | grep -q '<div id=\"root\">'" \
@@ -462,6 +475,7 @@ jobs:
           #    name=value (__Host-bplaboral.af in Staging, bplaboral.af in Development) in
           #    a Cookie header. Neither the app's Secure policy nor
           #    [ValidateAntiForgeryToken] is weakened.
+          # shellcheck disable=SC2029
           status="$(ssh bplaboral-test "
             set -euo pipefail
             headers=\$(mktemp)

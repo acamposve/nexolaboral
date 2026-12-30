@@ -1,4 +1,4 @@
-name: Ops probe
+name: Convenciones ops probe
 
 # Answers the P1-009 availability signals on a schedule and records the outcome as an issue.
 #
@@ -21,6 +21,10 @@ permissions:
 concurrency:
   group: ops-probe
   cancel-in-progress: false
+
+defaults:
+  run:
+    working-directory: apps/convenciones
 
 jobs:
   probe:

@@ -1,10 +1,18 @@
-name: CI
+name: Avila CI
 
 on:
   pull_request:
+    paths:
+      - 'apps/avila/**'
+      - '.github/workflows/avila-ci.yml'
+      - '.gitleaks.toml'
   push:
     branches:
       - main
+    paths:
+      - 'apps/avila/**'
+      - '.github/workflows/avila-ci.yml'
+      - '.gitleaks.toml'
 
 permissions:
   contents: read
@@ -12,6 +20,10 @@ permissions:
 concurrency:
   group: ci-${{ github.ref }}
   cancel-in-progress: true
+
+defaults:
+  run:
+    working-directory: apps/avila
 
 jobs:
   build-and-test:
@@ -98,5 +110,5 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: avila-sbom
-          path: artifacts/sbom
+          path: apps/avila/artifacts/sbom
           if-no-files-found: error

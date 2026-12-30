@@ -1,10 +1,16 @@
-name: CodeQL
+name: Avila CodeQL
 
 on:
   pull_request:
+    paths:
+      - 'apps/avila/**'
+      - '.github/workflows/avila-codeql.yml'
   push:
     branches:
       - main
+    paths:
+      - 'apps/avila/**'
+      - '.github/workflows/avila-codeql.yml'
   schedule:
     - cron: "23 4 * * 1"
 
@@ -16,11 +22,15 @@ concurrency:
   group: codeql-${{ github.ref }}
   cancel-in-progress: true
 
+defaults:
+  run:
+    working-directory: apps/avila
+
 jobs:
   analyze:
     runs-on: ubuntu-latest
     timeout-minutes: 30
-    # Autobuild runs dotnet restore, which pulls NexoLaboral.Entitlements.Client from GitHub
+    # The build runs dotnet restore, which pulls NexoLaboral.Entitlements.Client from GitHub
     # Packages (nuget.config); GITHUB_TOKEN needs packages: read for that feed.
     permissions:
       contents: read
@@ -45,8 +55,10 @@ jobs:
         with:
           languages: csharp
 
-      - name: Autobuild
-        uses: github/codeql-action/autobuild@v3
+      - name: Build
+        run: |
+          dotnet restore Avila.slnx
+          dotnet build Avila.slnx --configuration Release --no-restore
 
       - name: Analyze
         uses: github/codeql-action/analyze@v3

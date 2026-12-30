@@ -1,16 +1,14 @@
-name: Infrastructure (Azure AI)
+name: Convenciones infrastructure (Azure AI)
 
-# Terraform runs only in CI: `plan` on pull requests, `apply` only on merge to main.
+# Terraform runs only in CI: `plan` on pull requests; `apply` is manual (workflow_dispatch from
+# main) during M5.1 so no deployment happens automatically until the new repo's environments and
+# secrets exist.
 on:
   pull_request:
     paths:
-      - 'infra/azure/**'
-      - '.github/workflows/infrastructure.yml'
-  push:
-    branches: [main]
-    paths:
-      - 'infra/azure/**'
-      - '.github/workflows/infrastructure.yml'
+      - 'apps/convenciones/infra/azure/**'
+      - '.github/workflows/convenciones-infrastructure.yml'
+  workflow_dispatch:
 
 permissions:
   id-token: write
@@ -45,7 +43,7 @@ jobs:
     runs-on: ubuntu-latest
     defaults:
       run:
-        working-directory: infra/azure
+        working-directory: apps/convenciones/infra/azure
     steps:
       - uses: actions/checkout@v4
 
@@ -84,17 +82,17 @@ jobs:
         with:
           name: tfplan
           path: |
-            infra/azure/tfplan
-            infra/azure/plan.txt
+            apps/convenciones/infra/azure/tfplan
+            apps/convenciones/infra/azure/plan.txt
           retention-days: 7
 
   apply:
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && vars.AZURE_CLIENT_ID != '' && vars.TF_STATE_SA != ''
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && vars.AZURE_CLIENT_ID != '' && vars.TF_STATE_SA != ''
     runs-on: ubuntu-latest
     environment: azure
     defaults:
       run:
-        working-directory: infra/azure
+        working-directory: apps/convenciones/infra/azure
     steps:
       - uses: actions/checkout@v4
 

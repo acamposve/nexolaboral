@@ -1,15 +1,25 @@
-name: Backend quality
+name: BPlaboral backend quality
 
 on:
   push:
     branches:
       - main
+    paths:
+      - 'apps/bplaboral/**'
+      - '.github/workflows/bplaboral-backend-quality.yml'
   pull_request:
     branches:
       - main
+    paths:
+      - 'apps/bplaboral/**'
+      - '.github/workflows/bplaboral-backend-quality.yml'
 
 permissions:
   contents: read
+
+defaults:
+  run:
+    working-directory: apps/bplaboral
 
 jobs:
   quality:
@@ -156,6 +166,6 @@ jobs:
         with:
           name: backend-quality-${{ github.run_id }}-${{ github.run_attempt }}
           path: |
-            TestResults
-            artifacts
+            apps/bplaboral/TestResults
+            apps/bplaboral/artifacts
           retention-days: 14

@@ -1,12 +1,18 @@
-name: CI
+name: Convenciones CI
 
 # The gate the constitution (Art. VII.3) requires: build and tests on every pull request and on
 # main. Nothing here deploys; deployment is T18 and lives in its own workflow.
 
 on:
   pull_request:
+    paths:
+      - 'apps/convenciones/**'
+      - '.github/workflows/convenciones-ci.yml'
   push:
     branches: [main]
+    paths:
+      - 'apps/convenciones/**'
+      - '.github/workflows/convenciones-ci.yml'
 
 # Read-only: CI needs the code, never the ability to write to the repository.
 permissions:
@@ -16,6 +22,10 @@ permissions:
 concurrency:
   group: ci-${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
+
+defaults:
+  run:
+    working-directory: apps/convenciones
 
 jobs:
   backend:
@@ -93,7 +103,7 @@ jobs:
         run: dotnet run --project src/Convenciones.Migrator --configuration Release
         env:
           ConnectionStrings__convenciones: Host=localhost;Port=5432;Database=convenciones;Username=postgres;Password=postgres
-          MIGRATIONS_PATH: ${{ github.workspace }}/supabase/migrations
+          MIGRATIONS_PATH: ${{ github.workspace }}/apps/convenciones/supabase/migrations
 
       - name: Verify the schema exists
         env:
@@ -116,7 +126,7 @@ jobs:
     timeout-minutes: 20
     defaults:
       run:
-        working-directory: src/Convenciones.Web
+        working-directory: apps/convenciones/src/Convenciones.Web
     steps:
       - uses: actions/checkout@v4
 
@@ -128,7 +138,7 @@ jobs:
         with:
           node-version: 22
           cache: pnpm
-          cache-dependency-path: src/Convenciones.Web/pnpm-lock.yaml
+          cache-dependency-path: apps/convenciones/src/Convenciones.Web/pnpm-lock.yaml
 
       - name: Install
         run: pnpm install --frozen-lockfile
