@@ -17,11 +17,11 @@ WORKDIR /src
 COPY global.json Directory.Build.props Directory.Packages.props nuget.config ./
 COPY src/ src/
 
-# The mounted secret is read by a throwaway nuget.config that exists only inside this RUN; the
-# tracked nuget.config (source mapping, no credentials) is untouched and nothing is persisted.
+# The mounted secret is read by a throwaway nuget.config that exists only inside this RUN; it
+# mirrors the tracked source mapping and adds only the credentials, and nothing is persisted.
 RUN --mount=type=secret,id=nuget_token \
     nuget_token="$(cat /run/secrets/nuget_token)" \
-  && printf '<?xml version="1.0" encoding="utf-8"?>\n<configuration>\n  <packageSources>\n    <clear />\n    <add key="nuget.org" value="https://api.nuget.org/v3/index.json" />\n    <add key="nexolaboral-github" value="https://nuget.pkg.github.com/acamposve/index.json">\n      <add key="Username" value="token" />\n      <add key="ClearTextPassword" value="%s" />\n    </add>\n  </packageSources>\n</configuration>\n' "$nuget_token" \
+  && printf '<?xml version="1.0" encoding="utf-8"?>\n<configuration>\n  <packageSources>\n    <clear />\n    <add key="nuget.org" value="https://api.nuget.org/v3/index.json" />\n    <add key="nexolaboral-github" value="https://nuget.pkg.github.com/acamposve/index.json" />\n  </packageSources>\n  <packageSourceCredentials>\n    <nexolaboral-github>\n      <add key="Username" value="token" />\n      <add key="ClearTextPassword" value="%s" />\n    </nexolaboral-github>\n  </packageSourceCredentials>\n  <packageSourceMapping>\n    <packageSource key="nuget.org">\n      <package pattern="*" />\n    </packageSource>\n    <packageSource key="nexolaboral-github">\n      <package pattern="NexoLaboral.*" />\n    </packageSource>\n  </packageSourceMapping>\n</configuration>\n' "$nuget_token" \
     > /tmp/nuget.auth.config \
   && export NUGET_PACKAGES=/tmp/nuget-packages \
   && dotnet publish src/Convenciones.Api/Convenciones.Api.csproj \
