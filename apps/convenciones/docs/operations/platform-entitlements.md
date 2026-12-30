@@ -15,7 +15,8 @@ keeps its existing company-scoped `company_id`/RLS model; no `tenant_id` column 
 
 | Piece | Location | Rule |
 |---|---|---|
-| Vendored .NET SDK | [`src/Convenciones.Worker/Platform/EntitlementsClient.cs`](../../src/Convenciones.Worker/Platform/EntitlementsClient.cs) | Copied from `acamposve/nexolaboral-platform@c0cd888`, `sdk/dotnet/NexoLaboral.Entitlements.Client/EntitlementsClient.cs`. Only adaptation: namespace `Convenciones.Worker.Platform` to stay inside the Worker project boundary. Cache by `(app, tenant, capability)`, fail-closed, kill-switch no-cache and `X-Correlation-ID` are unchanged |
+| Official .NET SDK package | `NexoLaboral.Entitlements.Client` **1.0.0** via `PackageReference` in [`Convenciones.Worker.csproj`](../../src/Convenciones.Worker/Convenciones.Worker.csproj) (version pinned in `Directory.Packages.props`) | Published from `acamposve/nexolaboral-platform` tag `sdk-v1.0.0` to GitHub Packages. Replaces the vendored copy (`EntitlementsClient.cs` @ `c0cd888`, deleted). Cache by `(app, tenant, capability)`, fail-closed, kill-switch no-cache and `X-Correlation-ID` are unchanged — the package is the same code, now under namespace `NexoLaboral.Entitlements.Client` |
+| NuGet feed mapping | [`nuget.config`](../../nuget.config) | Package source mapping: only `NexoLaboral.*` resolves from `https://nuget.pkg.github.com/acamposve/index.json`; everything else keeps resolving from nuget.org. No credentials in the file |
 | Options | [`PlatformEntitlementsOptions.cs`](../../src/Convenciones.Worker/Platform/PlatformEntitlementsOptions.cs) | Binds `Platform:Entitlements`; capability defaults to `convenciones.worker.process`; cache default 30 s (SDK clamp 60 s) |
 | Startup policy | [`PlatformEntitlementsPolicy.cs`](../../src/Convenciones.Worker/Platform/PlatformEntitlementsPolicy.cs) | With `Worker:Enabled=true`, requires `RequireScope=true`, an explicit matching `AllowedCompanyId`/`AuthorizedCompanyId`, an http(s) `BaseUrl`, a capability and a token source; failure exits with code **7** |
 | Token provider | [`PlatformServiceTokenProvider.cs`](../../src/Convenciones.Worker/Platform/PlatformServiceTokenProvider.cs) | Reads `ServiceTokenFile` on every evaluation (rotation without rebuild); otherwise returns the configured `ServiceToken`. Never logs a token |
@@ -139,6 +140,11 @@ CI status on the PR: see the PR checks; the final run is recorded in the PR desc
 6. **No live stage evidence yet.** The automated evidence uses stub HTTP responses and a real
    PostgreSQL queue; the real platform API, kill-switch drill and token rotation in stage remain
    pending and must be recorded with the platform smoke checklist.
-7. **Vendored SDK drift.** The code is a copy with a provenance header. A future platform SDK
-   change must be re-vendored and the provenance commit updated; this is intentional until the
-   SDK is published as a package.
+7. **SDK consumed as a package (vendoring removed).** The vendored copy was replaced by the
+   official `NexoLaboral.Entitlements.Client` **1.0.0** package (exact version, no floating
+   ranges) from GitHub Packages. `nuget.config` maps only `NexoLaboral.*` to that feed; CI
+   authenticates with `GITHUB_TOKEN` (`packages: read`) via `setup-dotnet` `source-url`. Local
+   and Docker builds need a token with `read:packages` out of band (user-level `nuget.config`
+   or a BuildKit secret); without it `dotnet restore` fails with 401 against
+   `nuget.pkg.github.com`. Future SDK changes are consumed by bumping the pinned version, not
+   by re-vendoring.

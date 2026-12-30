@@ -1,4 +1,5 @@
 using Microsoft.Extensions.Logging;
+using NexoLaboral.Entitlements.Client;
 
 namespace Convenciones.Worker.Platform;
 
@@ -12,9 +13,10 @@ public interface IWorkerEntitlementGate
 }
 
 /// <summary>
-/// Gate over the vendored NexoLaboral entitlements client. The client supplies the cache scoped by
-/// (app, tenant, capability), fail-closed behavior and kill-switch no-cache rule; this gate adds the
-/// worker's correlation id, the defensive kill-switch denial and non-secret logs.
+/// Gate over the official NexoLaboral.Entitlements.Client package (1.0.0, GitHub Packages). The
+/// client supplies the cache scoped by (app, tenant, capability), fail-closed behavior and
+/// kill-switch no-cache rule; this gate adds the worker's correlation id, the defensive kill-switch
+/// denial and non-secret logs.
 /// </summary>
 public sealed class PlatformWorkerGate(
     EntitlementsClient client,

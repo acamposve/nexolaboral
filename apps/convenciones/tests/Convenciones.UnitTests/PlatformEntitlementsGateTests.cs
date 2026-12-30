@@ -5,6 +5,7 @@ using Convenciones.Worker;
 using Convenciones.Worker.Platform;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Logging.Abstractions;
+using NexoLaboral.Entitlements.Client;
 using Shouldly;
 using Xunit;
 

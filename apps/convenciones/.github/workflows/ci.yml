@@ -22,12 +22,22 @@ jobs:
     name: Build and test (.NET)
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    # dotnet restore pulls NexoLaboral.Entitlements.Client from GitHub Packages (nuget.config);
+    # GITHUB_TOKEN needs packages: read for that feed.
+    permissions:
+      contents: read
+      packages: read
     steps:
       - uses: actions/checkout@v4
 
       - uses: actions/setup-dotnet@v4
         with:
           dotnet-version: 11.0.x
+          # nuget.config maps NexoLaboral.* to GitHub Packages; this injects the GITHUB_TOKEN as
+          # credentials for that feed only (no token is written to any tracked file).
+          source-url: https://nuget.pkg.github.com/acamposve/index.json
+        env:
+          NUGET_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Restore
         run: dotnet restore Convenciones.slnx
