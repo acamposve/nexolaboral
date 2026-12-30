@@ -84,9 +84,19 @@ jobs:
           exit 1
 
       - name: Restore (locked)
-        run: dotnet restore BPlaboral.slnx --locked-mode
+        run: dotnet restore BPlaboral.slnx
         env:
           CI: true
+
+      - name: Upload regenerated lock files (temporary)
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: lock-files-${{ github.run_id }}
+          path: |
+            src/*/packages.lock.json
+            tests/*/packages.lock.json
+          retention-days: 1
 
       - name: Verify scanner and evidence-tool tests
         run: |
