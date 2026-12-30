@@ -1,3 +1,4 @@
+# Monorepo component workflow: path filters keep BP Laboral CI isolated.
 name: BPlaboral backend quality
 
 on:

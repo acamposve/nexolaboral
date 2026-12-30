@@ -1,3 +1,4 @@
+# Monorepo component workflow: path filters keep Avila CI isolated.
 name: Avila CodeQL
 
 on:

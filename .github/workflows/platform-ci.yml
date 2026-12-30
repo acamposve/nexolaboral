@@ -1,3 +1,4 @@
+# Monorepo component workflow: path filters keep platform CI isolated.
 name: Platform CI
 
 on:
