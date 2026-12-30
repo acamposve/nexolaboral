@@ -97,9 +97,17 @@ Reglas:
 Criterios de salida: las tres apps consumen el paquete; no queda ninguna copia vendoreada; dos
 releases del SDK propagados sin edición manual de código copiado.
 
+**Estado (2026-12-30, PRs #176/#104/#54 mergeados): fase intermedia CERRADA.** Las tres apps
+consumen `NexoLaboral.Entitlements.Client 1.0.0` por `PackageReference` con versión fijada; no
+queda ninguna copia vendoreada en `main` (evidencia en `docs/F0_22_RISKS_AND_LIMITATIONS.md`).
+Pendiente del criterio de salida: propagar un segundo release del SDK sin edición manual (el
+primero, `sdk-v1.0.0`, ya se consumió por paquete en las tres apps). El control de drift deja de
+comparar blobs vendoreados y pasa a vigilar la versión referenciada por app.
+
 Riesgos: autenticación de GitHub Packages en CI/Docker builds de cada app (token de lectura de
 paquetes como secreto de CI, nunca en imagen); disponibilidad del registro (mitigar con caché de
-restore en CI).
+restore en CI). CI resuelto en los 3 PRs (`GITHUB_TOKEN` + `packages: read`); los builds Docker
+de stage requieren el token como **BuildKit secret** por app (pendiente).
 
 ---
 
@@ -266,7 +274,7 @@ los 4 clones en `C:\projects`):
 | M4 | 🟡 gitleaks no instalado en la máquina; escaneo local no ejecutable. Mitigado: `secret-scan` (gitleaks-action@v2) añadido al CI de plataforma en PR #20; avila-erp ya usa gitleaks-action@v2, bp-laboral y convencion-aspire-ai tienen jobs propios de secret scan en CI | ídem (CI verde) | ídem (CI verde) | ídem (CI verde) | 🟡 escaneo de historial completo pendiente de CI verde |
 | M5 | ❌ `git-filter-repo` no instalado en la máquina (ni pip disponible) | — | — | — | 🔴 instalar antes de la primera importación |
 | M6 | 2 workflows (`ci.yml`, `sdk-release.yml`) | 7 workflows (backup, ci, deploy, infrastructure, ops-probe, staging-exercise, staging-smoke) | 3 workflows (backend-quality, do-droplet-test-deploy, frontend-browser) | 2 workflows (ci.yml, codeql.yml) | 🟢 inventario completo; plan `app-<x>.yml` pendiente por app |
-| M7 | n/a (fuente del SDK) | copia vendoreada @ `c0cd888` (PR #175 mergeado) | copia vendoreada (PR #103 mergeado) | copia vendoreada (PR #53 mergeado) | 🟡 las 3 apps siguen vendoreando; migración a paquete = fase intermedia |
+| M7 | n/a (fuente del SDK) | ✅ paquete 1.0.0 (PR #176 mergeado 2026-12-30) | ✅ paquete 1.0.0 (PR #104 mergeado 2026-12-30) | ✅ paquete 1.0.0 (PR #54 mergeado 2026-12-30) | 🟢 **fase intermedia cerrada: las 3 apps consumen `NexoLaboral.Entitlements.Client 1.0.0` por `PackageReference`; cero copias vendoreadas en `main`** (evidencia: `docs/F0_22_RISKS_AND_LIMITATIONS.md`) |
 | M8 | ✅ sin issues abiertos | ❌ 3 issues abiertos (#137, #52, #47) | ✅ sin issues abiertos | ✅ sin issues abiertos | 🟡 cerrar/migrar issues de convencion-aspire-ai antes de archivar |
 
 **Alternativa para M5 sin instalar nada en la máquina Windows (2026-12-29, PR #21):** el
@@ -289,10 +297,10 @@ PR de importación):
    se ejecuta allí sobre el clon desechable.
 
 En cualquiera de las tres vías, la regla no cambia: **ningún `git filter-repo` se ejecuta hasta
-que M1–M8 esté 100% verde** (hoy M5 sigue en rojo por definición y M4/M7/M8 en amarillo) y haya
-decisión explícita del owner con la tabla completa delante. La ejecución en contenedor/CI es la
-alternativa documentada, no una autorización: el bloqueo de la tabla M se mantiene hasta que el
-owner lo levante explícitamente.
+que M1–M8 esté 100% verde** (hoy M5 sigue en rojo por definición y M4/M8 en amarillo; M7 quedó
+🟢 el 2026-12-30 con los PRs #176/#104/#54) y haya decisión explícita del owner con la tabla
+completa delante. La ejecución en contenedor/CI es la alternativa documentada, no una
+autorización: el bloqueo de la tabla M se mantiene hasta que el owner lo levante explícitamente.
 
 Reglas durante la migración: un repo por vez en el orden propuesto, un PR de importación por
 
@@ -324,7 +332,8 @@ paquete SDK), P1–P9 resueltos y D1–D3 ensayados en stage con las tres apps e
 ## Resumen de secuencia
 
 ```text
-F1 (hoy)          4 repos  · SDK vendoreado ×3 · 1 droplet de plataforma · apps en su despliegue
+F1 (hoy)          4 repos  · SDK como paquete 1.0.0 ×3 (fase intermedia cerrada 2026-12-30)
+                  · 1 droplet de plataforma · apps en su despliegue
 Intermedia        4 repos  · SDK como paquete SemVer · drift vigilado por workflow
 Futura            1 repo   · path filters + CODEOWNERS · 1 compose para todo el droplet
 ```
