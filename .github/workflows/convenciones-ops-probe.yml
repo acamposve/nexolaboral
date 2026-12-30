@@ -10,8 +10,10 @@ name: Convenciones ops probe
 # on the droplet; it is never exposed at the public edge (deploy/nginx.conf returns 404 for it).
 
 on:
-  schedule:
-    - cron: '*/15 * * * *'
+  # M5.2: scheduled runs are temporarily disabled until the staging environment and its
+  # secrets exist in the new repository. Manual dispatch remains available.
+  # schedule:
+  #   - cron: '*/15 * * * *'
   workflow_dispatch:
 
 permissions:
