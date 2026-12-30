@@ -54,9 +54,10 @@ Reglas transversales (sin cambios desde F0.19):
 
 ## Pendientes y riesgos aceptados
 
-1. **M7 sigue 🟡 hasta migrar las tres apps.** El release está publicado; el cierre de M7
-   depende de 3 PRs de consumo (uno por app), en el orden indicado arriba. El primero
-   (`convencion-aspire-ai`) es el siguiente paso inmediato.
+1. **M7 cerrado el 2026-12-30 (🟢).** Los 3 PRs de consumo se mergeearon en el orden previsto:
+   `convencion-aspire-ai` #176, `bp-laboral` #104 y `avila-erp` #54. Evidencia y estado
+   actualizado en `docs/F0_22_RISKS_AND_LIMITATIONS.md`. Este documento conserva el plan tal
+   como se registró antes de ejecutarlo.
 2. **Autenticación de GitHub Packages en las apps** (heredado): los builds de CI de las apps
    necesitan token con `packages: read` sobre el feed de `acamposve`; si algún build Docker
    consume el paquete, requiere el token dentro del build (BuildKit secret o similar).
