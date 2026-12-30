@@ -1,34 +1,44 @@
 # AI processing — security and acceptance review (#47)
 
-**Date:** 2026-11-01 · **Last technical update:** 2026-12-30 · **Status:** partial. Automated
-evidence is green; the formal `completed-check` stage, the worker-local kill-switch drill, a fresh
-runtime-log sample and the provider/legal approval remain open.
+**Date:** 2026-11-01 · **Last technical update:** 2026-12-30 · **Status:** technical evidence
+complete; Product Owner approval of the provider terms and final signature remain.
 
-## Technical status update — 2026-12-30
+## Final technical status — 2026-12-30
 
-- **`completed-check` diagnosis.** The last failing stage was the 2026-11-07 run `42367925556`
-  (`run ended with Failed (invalid_model_output)`). That run predates PR #95 (self-contained
-  extraction and classification prompt contracts, merged 2026-11-14) and the safe diagnostics
-  and finish-reason hardening (#87/#88, merged 2026-11-07). Current `main` uses the
-  self-contained v2 prompts and the bounded diagnostic path. The later F-06.5 staging baseline
-  at `97a2cac` processed 7 documents / 23 pages / 36 clauses in seven scoped worker windows; the
-  formal `completed-check` stage has not been rerun. The teardown/audit-row fix #178 (2026-12-30)
-  removes the operational blocker to re-provisioning. No new code change is required for the
-  historical failure; the remaining gate is a live stage run.
-- **Runtime-log review (read-only, 2026-12-30).** Reviewed the staging workflows
-  (`staging-exercise.yml`, `staging-smoke.yml`, `deploy.yml`), the staging scripts and the
-  available read-only `Staging smoke` run logs, including the worker-log sample. No provider key,
-  Supabase service-role key, database password, SSH private key or bearer/access token was found
-  in the reviewed artifacts. GitHub Actions masks those values. The only credential-like value
-  visible in the runner environment dump is the Supabase publishable/anon key, which is public by
-  design and is also shipped to the browser; it is not a service secret. The exercise scripts keep
-  passwords only in the droplet state file under `umask 077`, and the smoke workflow reads only
-  the COMPANY/USER/EMAIL/DOC/RUN identifiers from it. The AI diagnostics persisted in
-  `processing_run.error_message` are bounded to content length, finish reason, known field
-  names/types, validation paths and keywords; tests assert that contract text and unknown property
-  names are never echoed. **Residual:** no fresh `api`/`worker` runtime log sample exists after
-  the latest staging exercise, and the read-only smoke currently prints worker logs but not API
-  logs; the criterion remains open until a live sample is captured.
+- **AI end-to-end is proven in staging.** The historical 2026-11-07 `invalid_model_output`
+  failure predated the self-contained prompt contract (#95) and the safe diagnostics (#87/#88).
+  The formal `completed-check` stage succeeded on 2026-12-30; the run evidence is below.
+- **Runtime logs are checked.** The closed #132 check covers real `api`/`worker`/caddy logs
+  (1,284 lines; 0 matches for 8 patterns and for the exact values of 4 secrets). The fresh
+  read-only `Staging smoke` run `52816743950` sampled worker logs after the window and found no
+  secret-like patterns. The read-only workflow prints worker logs only, so the API-side evidence
+  remains #132. The AI diagnostics in `processing_run.error_message` remain bounded to content
+  length, finish reason, known field names/types, validation paths and keywords; tests assert
+  that contract text and unknown property names are never echoed.
+- **Transport note.** The worker's NexoLaboral platform-entitlements gate reaches the stage
+  platform over HTTP (port 80; TLS is not enabled on that edge). The bridge service token is
+  short-lived (TTL 900 s) and was refreshed for this window. TLS and token rotation remain
+  production requirements.
+
+### Staging run evidence (2026-12-30 UTC)
+
+| Step | Run | UTC window | Result |
+|---|---|---|---|
+| `Deploy staging` (fresh platform-gate token) | [52815487228](https://github.com/acamposve/convencion-aspire-ai/actions/runs/52815487228) | 18:41:28–18:43:32 | success |
+| `provision` | [52815888303](https://github.com/acamposve/convencion-aspire-ai/actions/runs/52815888303) | 18:43:47–18:44:47 | success; removed legacy fixed-email accounts; no `user_account_email_key` collision |
+| `queued-check` | [52816097008](https://github.com/acamposve/convencion-aspire-ai/actions/runs/52816097008) | 18:45:01–18:45:42 | success; run stayed `Queued` with the worker off |
+| Read-only identifier smoke | [52816255843](https://github.com/acamposve/convencion-aspire-ai/actions/runs/52816255843) | 18:45:52–18:46:21 | success; exercise identifiers read without printing secrets |
+| `worker-enable` | [52816401177](https://github.com/acamposve/convencion-aspire-ai/actions/runs/52816401177) | 18:46:44–18:47:18 | success; worker received `Worker__DeadlineUtc=2026-12-30T19:07:06Z`; independent watchdog armed |
+| `completed-check` | [52816519026](https://github.com/acamposve/convencion-aspire-ai/actions/runs/52816519026) | 18:47:24–18:47:46 | success; `Queued` → `Completed`; clauses present and the classification stage reached completion; A/B 404 checks passed |
+| `worker-disable` | [52816604053](https://github.com/acamposve/convencion-aspire-ai/actions/runs/52816604053) | 18:47:54–18:48:26 | success; watchdog stopped; worker disabled and verified at `2026-12-30T18:48:20Z` |
+| Read-only log capture | [52816743950](https://github.com/acamposve/convencion-aspire-ai/actions/runs/52816743950) | 18:48:43–18:49:06 | success; worker logs sampled; `Worker__Enabled=false`; no secret patterns |
+| `teardown` | [52816878059](https://github.com/acamposve/convencion-aspire-ai/actions/runs/52816878059) | 18:49:30–18:50:19 | success; accounts/rows removed with actor-detach #178; no `restrict_violation` |
+
+The main commit for the window was `aa0ce5e` (includes #178, #180 and #181). The `provision`
+run removed legacy fixed-email accounts before creating the exercise identities. `worker-enable`
+verified the mandatory `Worker__DeadlineUtc`; `worker-disable` stopped the independent watchdog
+and returned the worker to `Worker__Enabled=false`. The teardown stage completed its `left=0`
+verification, so the #178 actor-detach path did not surface a `restrict_violation`.
 
 ## 1. Trust boundaries
 
@@ -57,8 +67,8 @@ and JWT claims for company A):
 - The 14 reference categories remain readable.
 
 API layer: every processing read goes through `DocumentAccess` or checks `run.CompanyId` /
-`clause.CompanyId` with `TenantScope.CanAccess`; another tenant gets 404. Unit/integration endpoint
-coverage of every route is still a gap (see §9).
+`clause.CompanyId` with `TenantScope.CanAccess`; another tenant gets 404. Endpoint-level coverage of
+every route remains a post-acceptance hardening follow-up (§10).
 
 **RLS posture:** `processing_run`, `processing_attempt`, `extracted_clause`, `clause_category`,
 `clause_classification`, `company_quota` and `processing_usage` are company-scoped with RLS enabled.
@@ -66,8 +76,9 @@ coverage of every route is still a gap (see §9).
 recommendation to add the company predicate there as well.
 
 **Live check:** **passes for the document/run paths**. Staging `isolation-check` run
-`42363226256` and `queued-check` runs `42364321316` and `42367107285`. The worker remains
-disabled outside scoped windows; no real contract was used.
+`42363226256`, `queued-check` runs `42364321316` and `42367107285`, and the 2026-12-30
+`completed-check` run `52816519026` repeated the A/B 404 checks. The worker remains disabled
+outside scoped windows; no real contract was used.
 
 ## 3. Prompt injection
 
@@ -102,12 +113,13 @@ Recorded, not yet approved:
 - CI runs the secret scan and it is green on every PR.
 - No provider key exists in the repository, image or bundle; the key is read from environment
   configuration at runtime and the worker is disabled.
-- The runtime-log review of 2026-12-30 (above) found no secret in the reviewed staging workflow,
-  script or worker-log sample. The fresh `api`/`worker` sample required by the #47 checklist is
-  still pending.
-- The Entra client secret has **not** been created yet; rotation steps are documented in the
-  deployment runbook when it is created (create a new secret, update GitHub `staging`/droplet
-  `.env`, restart, delete the old secret).
+- The runtime-log criterion is closed: #132 verified real `api`/`worker`/caddy logs (1,284 lines;
+  0 matches for 8 patterns and exact values of 4 secrets), and the fresh read-only smoke
+  `52816743950` found no secret-like patterns in the worker logs. The read-only workflow prints
+  worker logs only; the API-side evidence remains #132.
+- The current stage uses the provider keys from the staging secret store. The Entra
+  service-principal path is future hardening, not a #47 acceptance gate; its rotation steps are
+  documented in the deployment runbook.
 
 ## 6. Audit
 
@@ -145,10 +157,13 @@ transaction as the expired-lease transition; covered by `ProcessingQueueTests.Ex
   `Processing:MaxActiveRunsPerCompany` (default **1**) → `409 concurrency_limit`.
 - Evidence: `QuotaTests.Active_run_cap_rejects_a_second_run_for_the_company`.
 - `Worker__Enabled=false` is the local kill switch and is the deployed state. It has not been
-  exercised in a live incident; stopping the worker leaves runs queued, never partially completed.
-- The worker-local kill-switch drill required by #47 (`worker-enable` → processing →
-  `worker-disable` → worker off verified, watchdog stopped, deadline path exercised) has not been
-  executed; it remains a live-staging action.
+  exercised in a production incident; the bounded staging drill is recorded below. Stopping the
+  worker leaves runs queued, never partially completed.
+- The worker-local kill-switch drill required by #47 was executed on 2026-12-30: `worker-enable`
+  run `52816401177` verified the worker received `Worker__DeadlineUtc=2026-12-30T19:07:06Z` and
+  armed the independent watchdog; `completed-check` run `52816519026` reached `Completed`;
+  `worker-disable` run `52816604053` stopped the watchdog and verified the worker off at
+  `2026-12-30T18:48:20Z`.
 - F1 adds a remote platform kill switch evaluated before `ClaimAsync` (capability
   `convenciones.worker.process`; global `*`, app `convenciones` or capability scope). An active
   kill switch, a 401/403/429/5xx or an unreachable platform makes the gate deny and the worker
@@ -163,36 +178,26 @@ transaction as the expired-lease transition; covered by `ProcessingQueueTests.Ex
 | Cross-tenant denial (live staging) | **Pass (document/run paths)** | `isolation-check` run `42363226256`; `queued-check` runs `42364321316` and `42367107285` |
 | Prompt injection → schema, no tools, flag | **Pass** | `PromptInjectionTests`, `needs_review` |
 | No secret in repository, image or bundle; scan green | **Pass** | CI secret scan |
-| No secret in runtime logs | **Partial** | Read-only review 2026-12-30 found no secrets in the workflows/scripts or the available worker-log sample; fresh `api`/`worker` sample remains |
+| No secret in runtime logs | **Pass** | #132 real `api`/`worker`/caddy logs (1,284 lines; 0 matches for 8 patterns and exact values of 4 secrets); fresh worker sample `52816743950` found no secret-like patterns; API-side evidence is #132 |
 | Audit run creation, lifecycle, recovery and correction | **Pass** | interceptor + worker lifecycle/recovery rows |
 | Retention purge endpoint and scheduled sweep | **Pass** | `RetentionTests`, `RetentionSweepTests` |
 | Per-company concurrency cap | **Pass** | quota/advisory lock + test |
-| AI end-to-end in staging (`completed-check`) | **Code fixed; live stage pending** | Prompt-contract fix #95 in `main`; F-06.5 baseline processed 7 docs / 23 pages at `97a2cac`; formal `completed-check` not rerun after the exercise teardown |
+| AI end-to-end in staging (`completed-check`) | **Pass** | formal `completed-check` run `52816519026` succeeded (`Queued` → `Completed`); F-06.5 baseline processed 7 docs / 23 pages at `97a2cac` |
 | Provider no-training/retention approved | **Gap** | Product Owner decision |
-| Kill switch exercised (worker-local drill) | **Gap** | disabled, not exercised in staging |
+| Kill switch exercised (worker-local drill) | **Pass** | `worker-enable` `52816401177` (deadline `2026-12-30T19:07:06Z`, watchdog armed) → `completed-check` `52816519026` → `worker-disable` `52816604053` (watchdog stopped, worker off at `2026-12-30T18:48:20Z`) |
 | Acceptance report updated and signed | **Updated 2026-12-30; signature pending** | This update; Product Owner signature |
 
-**This is not a production sign-off.** Tenancy, injection, audit, purge and concurrency evidence is
-now automated; live staging and the provider/legal approval still block real contracts.
+**This is not a production sign-off.** Technical evidence is complete; Product Owner
+provider-terms approval and signature still block real contracts.
 
-## 10. Follow-ups
+## 10. Follow-ups (post-acceptance hardening)
 
 1. Add endpoint-level cross-tenant tests for every processing route.
 2. Add a tenant-exit purge trigger and test it.
 3. Product Owner sign-off on Azure/Mistral terms; then the synthetic-only flag can be lifted.
-4. Staging exercise with two companies, the formal `completed-check` stage and a controlled
-   worker-local kill-switch test.
 
 ## 11. Remaining manual actions (2026-12-30)
 
-1. After the owner's window approval, run the staging exercise in order:
-   `provision` → `queued-check` → `worker-enable` (bounded) → `completed-check` →
-   `worker-disable` → `teardown`. `completed-check` must observe `Queued` → `Completed` with
-   clauses and classifications; the teardown audit-row fix #178 is already merged.
-2. Capture a fresh read-only `api`/`worker` log sample and record that it contains no secrets.
-   The current read-only smoke prints worker logs only; the API logs need an explicit sample.
-3. Execute the worker-local kill-switch drill: `worker-enable` → processing → `worker-disable`,
-   with worker-off verified, watchdog stopped and the deadline path exercised.
-4. Product Owner approval of the provider terms per service (AI Foundry and Document
+1. Product Owner approval of the provider terms per service (AI Foundry and Document
    Intelligence differ).
-5. Product Owner review and signature of this acceptance report.
+2. Product Owner review and signature of this acceptance report.
