@@ -8,26 +8,28 @@ de la aplicación.
 
 ## 1. Origen y procedencia del SDK
 
-El cliente de entitlements está **vendoreado** (no referenciado por paquete) desde:
+El cliente de entitlements se consume como el paquete oficial **`NexoLaboral.Entitlements.Client`
+1.0.0** (versión exacta, sin rangos flotantes) publicado en GitHub Packages desde
+`acamposve/nexolaboral-platform` (tag `sdk-v1.0.0`). Reemplaza la copia vendoreada
+(`EntitlementsClient.cs` @ `c0cd888`, eliminada) mediante `PackageReference` en
+[`src/Avila.Platform/Avila.Platform.csproj`](../src/Avila.Platform/Avila.Platform.csproj). El
+namespace del paquete es `NexoLaboral.Entitlements.Client`; la API pública y el comportamiento
+de contrato son idénticos a la copia vendoreada (que era byte a byte igual a `c0cd888`).
 
-- Repositorio: `acamposve/nexolaboral-platform`
-- Commit exacto: `c0cd888` (merge de PR #14, `feat/f1-stage-dry-run-and-convenciones-handoff`)
-- Archivo original: `sdk/dotnet/NexoLaboral.Entitlements.Client/EntitlementsClient.cs`
-- Copia local: `src/Avila.Platform/Entitlements/EntitlementsClient.cs`
-- Adaptación: únicamente el namespace cambió a `Avila.Platform.Entitlements`; el cuerpo del
-  archivo es byte a byte idéntico al original (verificado con `diff` contra
-  `git show c0cd888:...`). La procedencia está documentada en la cabecera del archivo.
+- Feed: `nuget.config` mapea solo `NexoLaboral.*` a
+  `https://nuget.pkg.github.com/acamposve/index.json`; todo lo demás sigue resolviendo desde
+  nuget.org. El archivo no contiene credenciales. CI autentica con `GITHUB_TOKEN`
+  (`packages: read`) vía `setup-dotnet` `source-url`; los builds locales y Docker necesitan un
+  token con `read:packages` por fuera (nuget.config de usuario o BuildKit secret) o
+  `dotnet restore` falla con 401 contra `nuget.pkg.github.com`.
+- Drift: los cambios futuros del SDK se consumen subiendo la versión fijada en el csproj, no
+  re-vendoreando; el drift queda cubierto por el job `sdk-drift` de la plataforma.
 
-**Compatibilidad con el SDK versionado (fase intermedia del roadmap):** `nexolaboral-platform`
-publica el SDK como paquete NuGet `NexoLaboral.Entitlements.Client` en GitHub Packages a partir
-de la versión `1.0.0` (PR #17, tag `sdk-v1.0.0`; ver `docs/SDK_RELEASE_AND_DRIFT.md` allí). La
-copia vendoreada de Ávila corresponde exactamente al contrato de esa versión `1.0.0`: mismo
-cuerpo byte a byte, misma semántica de caché (≤ 60 s), fail-closed y kill switch no cacheado.
-Mientras la copia vendoreada esté vigente, la compatibilidad se verifica comparándola contra el
-blob del commit declarado en su cabecera; al migrar a paquete (un PR futuro en este repo), la
-referencia se fijará a `1.0.0` sin rangos flotantes y el drift quedará cubierto por el job
-`sdk-drift` de la plataforma. No se reescribe el código vendoreado salvo bug demostrable; un
-cambio así exigiría re-vendorear y bump de versión en la plataforma.
+**Historial de procedencia:** la copia vendoreada original provenía de
+`acamposve/nexolaboral-platform@c0cd888`
+(`sdk/dotnet/NexoLaboral.Entitlements.Client/EntitlementsClient.cs`), con solo el namespace
+adaptado a `Avila.Platform.Entitlements` y el cuerpo byte a byte idéntico (verificado con `diff`
+contra `git show c0cd888:...`). Esa copia fue eliminada al migrar al paquete.
 
 Contrato de referencia: `docs/SDK_INTEGRATION_CONTRACT.md` en `nexolaboral-platform`
 (TTL de caché ≤ 60 s, fail-closed, kill switches nunca cacheados, `X-Correlation-ID`

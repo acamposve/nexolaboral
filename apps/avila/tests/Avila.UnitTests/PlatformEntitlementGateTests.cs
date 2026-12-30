@@ -4,6 +4,8 @@ using System.Text.Json;
 using Avila.Platform.Entitlements;
 using Avila.Platform.Tenancy;
 
+using NexoLaboral.Entitlements.Client;
+
 namespace Avila.UnitTests;
 
 /// <summary>

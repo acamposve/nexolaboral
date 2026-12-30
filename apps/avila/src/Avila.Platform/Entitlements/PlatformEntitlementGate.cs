@@ -1,3 +1,5 @@
+using NexoLaboral.Entitlements.Client;
+
 namespace Avila.Platform.Entitlements;
 
 /// <summary>
