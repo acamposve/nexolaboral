@@ -1,6 +1,8 @@
 using Bplaboral.Application.Tenancy;
 using Bplaboral.Domain.Tenancy;
 
+using NexoLaboral.Entitlements.Client;
+
 namespace Bplaboral.Application.Entitlements;
 
 /// <summary>
@@ -19,9 +21,10 @@ public interface IPlatformEntitlementGate
 }
 
 /// <summary>
-/// F1 gate over the vendored NexoLaboral client. The configuration is optional and disabled by
-/// default. It maps the current customer tenant to that tenant's service token, validates the
-/// capability's app prefix, and returns a fail-closed decision on any local or network failure.
+/// F1 gate over the official NexoLaboral.Entitlements.Client package (1.0.0, GitHub Packages).
+/// The configuration is optional and disabled by default. It maps the current customer tenant to
+/// that tenant's service token, validates the capability's app prefix, and returns a fail-closed
+/// decision on any local or network failure.
 /// </summary>
 public sealed class PlatformEntitlementGate(
     PlatformEntitlementsOptions options,

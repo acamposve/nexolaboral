@@ -6,6 +6,8 @@ using Bplaboral.Application.Entitlements;
 using Bplaboral.Application.Tenancy;
 using Bplaboral.Domain.Tenancy;
 
+using NexoLaboral.Entitlements.Client;
+
 namespace Bplaboral.UnitTests.Entitlements;
 
 public sealed class PlatformEntitlementGateTests

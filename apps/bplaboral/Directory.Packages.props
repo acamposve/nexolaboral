@@ -4,6 +4,11 @@
     <CentralPackageTransitivePinningEnabled>false</CentralPackageTransitivePinningEnabled>
   </PropertyGroup>
   <ItemGroup>
+    <!-- Official reference client for POST /v1/entitlements/evaluate, published from
+         acamposve/nexolaboral-platform (tag sdk-v1.0.0). Pinned exact version, no floating
+         ranges: the SDK version is the contract version (docs/platform-entitlements.md).
+         Restores from the nexolaboral-github source mapped in nuget.config. -->
+    <PackageVersion Include="NexoLaboral.Entitlements.Client" Version="1.0.0" />
     <PackageVersion Include="Aspire.Hosting.AppHost" Version="17.0.1" />
     <PackageVersion Include="Aspire.Hosting.Dotnet" Version="17.0.1" />
     <PackageVersion Include="Aspire.Hosting.JavaScript" Version="17.0.1" />
