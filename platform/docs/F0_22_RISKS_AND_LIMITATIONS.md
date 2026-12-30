@@ -39,19 +39,22 @@ mostrar resultados obsoletos; el árbol de `main` es la fuente de verdad).
 | M7 | n/a (fuente del SDK) | ✅ paquete 1.0.0 (PR #176) | ✅ paquete 1.0.0 (PR #104) | ✅ paquete 1.0.0 (PR #54) | 🟢 **fase intermedia cerrada: las 3 apps consumen el paquete** |
 | M8 | ✅ sin issues abiertos | ❌ 3 issues abiertos (#137, #52, #47) | ✅ sin issues abiertos | ✅ sin issues abiertos | 🟡 cerrar/migrar issues de convencion-aspire-ai antes de archivar |
 
-## Requisito BuildKit secret para stage (recordatorio)
+## Autenticación NuGet en deploy/build — P7 LISTO en las 3 apps (2026-12-30)
 
-Los `Dockerfile` de las apps que construyen el consumidor del SDK (Worker de Convenciones, API
-de BP Laboral, API de Ávila) ejecutan `dotnet restore` dentro del build Docker. Con el paquete
-en GitHub Packages, ese restore necesita un token con `read:packages`:
+El requisito de autenticación para los restores fuera de CI quedó cubierto en las tres apps
+(PRs #177/#105/#55 mergeados el 2026-12-30). El mecanismo real difiere por app porque no todas
+usan Docker:
 
-- **CI de las apps:** resuelto — `GITHUB_TOKEN` con `packages: read` vía `setup-dotnet`
-  `source-url` (los 3 PRs de M7).
-- **Builds Docker (deploy de las apps):** pendiente por app — pasar el token como **BuildKit
-  secret** (`docker build --secret id=nuget_token,src=...` + `RUN --mount=type=secret` en el
-  Dockerfile) o montar un `nuget.config` de usuario en la imagen builder. Sin esto, el primer
-  `docker build` de stage fallará con 401 contra `nuget.pkg.github.com`. No commitear tokens ni
-  usar `ARG` con el token (queda en el historial/capas).
+| App | Mecanismo real | PR | Validación en vivo |
+|---|---|---|---|
+| `convencion-aspire-ai` | **BuildKit secret**: el `Dockerfile` monta `--mount=type=secret,id=nuget_token`, genera un `nuget.config` autenticado desechable y lo borra en el mismo `RUN` (nunca `ARG`/`COPY`); `deploy.yml` pasa `GITHUB_TOKEN` como `NUGET_TOKEN` | [#177](https://github.com/acamposve/convencion-aspire-ai/pull/177) MERGED | Pendiente: próximo `deploy.yml` manual (`confirm=deploy`) |
+| `bp-laboral` | **Sin Docker** — el deploy restaura en el runner: `setup-dotnet` `source-url` + `NUGET_AUTH_TOKEN` y `packages: read` en `do-droplet-test-deploy.yml` | [#105](https://github.com/acamposve/bp-laboral/pull/105) MERGED | Pendiente: próximo `workflow_dispatch` en environment `do-test` |
+| `avila-erp` | **Sin Docker ni deploy workflow** — las únicas rutas de restore (CI `build-and-test`/`security` y CodeQL Autobuild) ya autenticaban desde #54; #55 documentó el mecanismo real | [#55](https://github.com/acamposve/avila-erp/pull/55) MERGED | Nada pendiente (no hay deploy que validar) |
+
+La validación real de los secret mounts y del restore del deploy sigue pendiente del **próximo
+deploy manual de stage** en convencion-aspire-ai y bp-laboral; sin el secret/credencial el build
+o restore falla rápido con 401 contra `nuget.pkg.github.com` (por diseño, sin fallback
+silencioso). Nunca commitear tokens ni usar `ARG` con el token (queda en el historial/capas).
 
 ## Pendientes y riesgos aceptados
 
@@ -60,7 +63,9 @@ en GitHub Packages, ese restore necesita un token con `read:packages`:
 2. **Migración a monorepo no comienza**: M5 sigue en rojo (alternativas documentadas en el
    roadmap); M4/M8 en amarillo; el primer `git filter-repo` requiere M1–M8 100% verde y
    decisión explícita del owner.
-3. **BuildKit secret pendiente por app** para los builds Docker de stage (ver sección arriba).
+3. **Validación en vivo de la autenticación P7 pendiente** en el próximo deploy manual de stage
+   de convencion-aspire-ai (`confirm=deploy`) y bp-laboral (`workflow_dispatch` en `do-test`);
+   el código y la configuración ya están mergeados (ver sección arriba).
 4. **Riesgos heredados sin cambios.** Tokens puente de vida corta, rate limiting en memoria,
    `platform.tenants` global sin RLS y demás pendientes siguen documentados en
    F0.3/F0.11/F0.12/F0.13/F0.14/F0.15/F0.16/F0.18/F0.19.
