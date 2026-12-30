@@ -84,7 +84,7 @@ jobs:
           exit 1
 
       - name: Restore (locked)
-        run: dotnet restore BPlaboral.slnx
+        run: dotnet restore BPlaboral.slnx -p:RestoreLockedMode=false
         env:
           CI: true
 
