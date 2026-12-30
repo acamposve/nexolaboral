@@ -38,6 +38,9 @@ on:
 
 permissions:
   contents: read
+  # dotnet restore (locked) pulls NexoLaboral.Entitlements.Client from GitHub Packages
+  # (nuget.config); GITHUB_TOKEN needs packages: read for that feed.
+  packages: read
 
 # One deployment at a time; a new run waits instead of cancelling an in-flight one.
 concurrency:
@@ -96,6 +99,11 @@ jobs:
         uses: actions/setup-dotnet@v4
         with:
           dotnet-version: '11.0.x'
+          # nuget.config maps NexoLaboral.* to GitHub Packages; this injects the GITHUB_TOKEN as
+          # credentials for that feed only (no token is written to any tracked file).
+          source-url: https://nuget.pkg.github.com/acamposve/index.json
+        env:
+          NUGET_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Setup Node
         if: inputs.action == 'deploy'
