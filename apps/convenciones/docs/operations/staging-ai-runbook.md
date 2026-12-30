@@ -312,13 +312,12 @@ correct: this stage only knows the companies in its own state file, and classify
 
 | What | State after the run | Why it stays |
 |---|---|---|
-| `platform.user_account` for the two exercise users | 2 rows | deleting them fires `audit_entry.actor_id ON DELETE SET NULL`, an `UPDATE` the append-only trigger rejects; `psql_run` uses `ON_ERROR_STOP=1`, so the whole block would abort (#133) |
-| `auth.users` for the same users | 2 rows | the admin delete is attempted and fails for the same reason; the script swallows it on purpose |
-| `platform.audit_entry` | 145 rows still name those users; total 222, unchanged by the run | the table is append-only, by design and by constitution |
+| `platform.audit_entry` | the exercise's audit rows remain, with `actor_id` null where they named a removed account | the table is append-only, by design and by constitution; the guard trigger permits only the actor-detach shape (issue #47) |
 
-Practical consequence: the identities of an old exercise cannot be reused. `provision` creates new companies
-and new users, and the old accounts remain as history that nothing in the application links to the new
-tenants.
+The exercise accounts are now removed with the rest of the tenant (issue #47): the audit guard
+permits exactly the internal `actor_id -> null` update that `user_account.actor_id ON DELETE SET NULL`
+fires, so the delete succeeds while the audit content stays immutable. The Supabase Auth accounts are
+deleted through the admin API in the same run.
 
 ### What those 22 documents were
 

@@ -2,11 +2,11 @@
 # Stage: teardown. Disables the worker, deletes the exercise tenants' content, and removes the
 # ephemeral state. It refuses to guess: without state it only guarantees the worker is off.
 #
-# The Auth accounts are deliberately kept. `platform.audit_entry` is append-only and its `actor_id`
-# foreign key performs ON DELETE SET NULL, so deleting an account with audit rows raises
-# "table platform.audit_entry is append-only and rejects UPDATE" and aborts the whole transaction —
-# leaving the tenant unclean (issue #133, verified 2026-11-22). The accounts are therefore treated as
-# part of the append-only history, and only the content that refers to the companies is removed.
+# The exercise accounts are removed. `platform.audit_entry` is append-only, but its guard trigger
+# permits the single actor-detach shape (actor_id -> null, every other column unchanged), which is
+# exactly the internal effect of `user_account.actor_id ON DELETE SET NULL` when an account is
+# deleted (issue #47). The audit rows survive with a null actor: the log outlives its entities
+# (ADR-019) and the identities of an old exercise no longer linger.
 #
 # Every deletion is verified: objects by HTTP status and count, rows by counting what is left.
 set -euo pipefail
@@ -88,6 +88,9 @@ psql_run -c "
   delete from platform.user_role where user_id in ('$USER_A', '$USER_B');
   delete from platform.user_profile where user_id in ('$USER_A', '$USER_B');
   delete from app.company where id in ('$COMPANY_A', '$COMPANY_B');
+  -- The accounts themselves: the audit guard permits the internal actor-detach UPDATE, so the
+  -- delete succeeds and the audit rows survive with actor_id null (issue #47).
+  delete from platform.user_account where id in ('$USER_A', '$USER_B');
 " >/dev/null
 
 # Verify instead of announcing: every table the block touches has to be empty for these companies.
@@ -104,7 +107,8 @@ left="$(psql_scalar "
        + (select count(*) from platform.ai_budget where company_id in ('$COMPANY_A', '$COMPANY_B'))
        + (select count(*) from platform.clause_classification where company_id in ('$COMPANY_A', '$COMPANY_B'))
        + (select count(*) from platform.extracted_clause where company_id in ('$COMPANY_A', '$COMPANY_B'))
-       + (select count(*) from platform.document_object_deletion where company_id in ('$COMPANY_A', '$COMPANY_B'));")"
+       + (select count(*) from platform.document_object_deletion where company_id in ('$COMPANY_A', '$COMPANY_B'))
+       + (select count(*) from platform.user_account where id in ('$USER_A', '$USER_B'));")"
 
 [ "$left" = "0" ] || {
   echo "the exercise companies still hold $left row(s) after teardown" >&2
@@ -122,7 +126,7 @@ ssh_staging "rm -rf '$STATE_DIR'"
   echo ""
   echo "- worker disabled and restarted"
   echo "- storage objects: $deleted of $expected removed through the service API"
-  echo "- AI rows, documents, agreements, profiles and companies removed; \`$left\` rows left"
-  echo "- Auth accounts kept on purpose: append-only audit makes them undeletable (issue #133)"
+  echo "- AI rows, documents, agreements, profiles, companies and accounts removed; \`$left\` rows left"
+  echo "- audit rows survive with actor_id null (append-only, actor detach permitted; issue #47)"
   echo "- ephemeral exercise state removed from the droplet (the release gate keeps its own, in \`.staging-ai/smoke\`)"
 } >>"${GITHUB_STEP_SUMMARY:-/dev/null}"
