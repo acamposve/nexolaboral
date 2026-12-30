@@ -143,8 +143,19 @@ CI status on the PR: see the PR checks; the final run is recorded in the PR desc
 7. **SDK consumed as a package (vendoring removed).** The vendored copy was replaced by the
    official `NexoLaboral.Entitlements.Client` **1.0.0** package (exact version, no floating
    ranges) from GitHub Packages. `nuget.config` maps only `NexoLaboral.*` to that feed; CI
-   authenticates with `GITHUB_TOKEN` (`packages: read`) via `setup-dotnet` `source-url`. Local
-   and Docker builds need a token with `read:packages` out of band (user-level `nuget.config`
-   or a BuildKit secret); without it `dotnet restore` fails with 401 against
-   `nuget.pkg.github.com`. Future SDK changes are consumed by bumping the pinned version, not
-   by re-vendoring.
+   authenticates with `GITHUB_TOKEN` (`packages: read`) via `setup-dotnet` `source-url`. Future
+   SDK changes are consumed by bumping the pinned version, not by re-vendoring.
+8. **Docker builds need the token as a BuildKit secret (P7 readiness).** The image build runs
+   `dotnet publish` (which restores) inside the container; it needs a `read:packages` token
+   mounted as a BuildKit secret (`id=nuget_token`), never an `ARG` or `COPY` (those persist in
+   layers). The Dockerfile writes a throwaway authenticated `nuget.config` from the mounted
+   secret, restores with it, and deletes it in the same `RUN` — nothing lands in a layer or the
+   build cache. Stage/CI: `deploy.yml` passes `GITHUB_TOKEN` as `NUGET_TOKEN`
+   (`--secret id=nuget_token,env=NUGET_TOKEN`). Local build:
+
+   ```bash
+   export NUGET_TOKEN='<a PAT or token with read:packages>'
+   docker build --secret id=nuget_token,env=NUGET_TOKEN --file Dockerfile --tag convenciones-api:local .
+   ```
+
+   Without the secret the build fails fast at restore with 401 against `nuget.pkg.github.com`.

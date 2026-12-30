@@ -38,10 +38,16 @@ jobs:
           password: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Build and push the API image
+        env:
+          NUGET_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           set -euo pipefail
           image="ghcr.io/${GITHUB_REPOSITORY,,}/api:${GITHUB_SHA}"
-          docker build --file Dockerfile --tag "$image" .
+          # The token rides as a BuildKit secret: mounted only during the restore RUN, never in
+          # an image layer, build cache or ARG. GITHUB_TOKEN has packages: read (workflow-level
+          # permissions below), which covers the NexoLaboral.Entitlements.Client feed.
+          docker build --file Dockerfile --tag "$image" \
+            --secret id=nuget_token,env=NUGET_TOKEN .
           pushed=0
           for attempt in 1 2 3; do
             if docker push "$image"; then pushed=1; break; fi
