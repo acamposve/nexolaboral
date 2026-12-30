@@ -13,3 +13,4 @@ test-output*.log
 # Local environment
 .env
 .env.*
+!.env.example

@@ -1,0 +1,21 @@
+# Environment files. Only templates (*.env.example) may be committed.
+.env
+.env.*
+!.env.example
+**/.env
+**/.env.*
+!**/.env.example
+!**/*.env.example
+deploy/.env
+platform/deploy/.env
+
+# Local build, test and IDE artifacts. Per-tree .gitignore files still apply.
+bin/
+obj/
+node_modules/
+dist/
+TestResults/
+.vs/
+.idea/
+.vscode/
+.DS_Store

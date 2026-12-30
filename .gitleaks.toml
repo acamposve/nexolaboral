@@ -1,0 +1,26 @@
+title = "gitleaks"
+
+# M5.1 root secret-scan configuration. It merges the existing avila allowlist with the
+# synthetic fixtures already identified in platform and convenciones. Do not add real
+# credentials here; keep allowlists narrowly scoped to known test/evidence data.
+
+[extend]
+useDefault = true
+
+[allowlist]
+description = "Synthetic test/evidence fixtures and documented request example"
+paths = [
+  '''apps/avila/tests/.*''',
+  '''apps/avila/tasks/evidence/.*''',
+  '''apps/convenciones/tests/Convenciones.IntegrationTests/AuthorizationTests.cs''',
+  '''platform/scripts/test-integration.sh''',
+]
+regexes = [
+  '''7f2c4c9e-2d5b-4ef7-9a3e-2b7c8d1e6f40''',
+  '''CorrectHorseBattery1!''',
+  '''avila_app_pw''',
+  '''avila_identity_pw''',
+  '''avila_platform_pw''',
+  '''a-foreign-signing-key-that-is-long-enough-1234''',
+  '''integration-(operator|service)-secret-0123456789abcdef''',
+]
