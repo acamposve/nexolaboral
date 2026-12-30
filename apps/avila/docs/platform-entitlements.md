@@ -19,9 +19,17 @@ de contrato son idénticos a la copia vendoreada (que era byte a byte igual a `c
 - Feed: `nuget.config` mapea solo `NexoLaboral.*` a
   `https://nuget.pkg.github.com/acamposve/index.json`; todo lo demás sigue resolviendo desde
   nuget.org. El archivo no contiene credenciales. CI autentica con `GITHUB_TOKEN`
-  (`packages: read`) vía `setup-dotnet` `source-url`; los builds locales y Docker necesitan un
-  token con `read:packages` por fuera (nuget.config de usuario o BuildKit secret) o
-  `dotnet restore` falla con 401 contra `nuget.pkg.github.com`.
+  (`packages: read`) vía `setup-dotnet` `source-url`; los builds locales necesitan un token con
+  `read:packages` por fuera (nuget.config de usuario) o `dotnet restore` falla con 401 contra
+  `nuget.pkg.github.com`.
+- Deploy/build (P7): Ávila **no tiene Docker ni workflow de deploy** — la única ruta que ejecuta
+  `dotnet restore` es CI (`ci.yml`: `build-and-test` y `security`) y CodeQL (su Autobuild hace
+  restore), y las tres rutas ya autentican con `GITHUB_TOKEN` (`packages: read`) vía
+  `setup-dotnet` `source-url`. No hay imagen que construir ni BuildKit secret que pasar. Si en
+  el futuro se agrega un `Dockerfile` o un deploy que restaure en el runner, aplicar el patrón
+  ya validado: BuildKit secret (`--mount=type=secret,id=nuget_token`, `nuget.config`
+  desechable borrado en el mismo `RUN`, nunca `ARG`/`COPY`) o `setup-dotnet` `source-url` +
+  `NUGET_AUTH_TOKEN` (ver `convencion-aspire-ai#177` y `bp-laboral#105`).
 - Drift: los cambios futuros del SDK se consumen subiendo la versión fijada en el csproj, no
   re-vendoreando; el drift queda cubierto por el job `sdk-drift` de la plataforma.
 
