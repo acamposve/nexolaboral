@@ -76,9 +76,15 @@ package (exact version, no floating ranges) published to GitHub Packages from
 - Feed: `nuget.config` maps only `NexoLaboral.*` to
   `https://nuget.pkg.github.com/acamposve/index.json`; everything else keeps resolving from
   nuget.org. No credentials live in the file. CI authenticates with `GITHUB_TOKEN`
-  (`packages: read`) via `setup-dotnet` `source-url`; local and Docker builds need a token with
-  `read:packages` out of band (user-level `nuget.config` or BuildKit secret) or `dotnet restore`
-  fails with 401 against `nuget.pkg.github.com`.
+  (`packages: read`) via `setup-dotnet` `source-url`; local builds need a token with
+  `read:packages` out of band (user-level `nuget.config`) or `dotnet restore` fails with 401
+  against `nuget.pkg.github.com`.
+- Stage deploy (P7 readiness): bp-laboral ships **without Docker** — the droplet deployment
+  (`do-droplet-test-deploy.yml`) restores, builds and publishes on the GitHub Actions runner and
+  rsyncs the bundle to the droplet (systemd service `bplaboral-web`). There is no image build,
+  so no BuildKit secret is needed; the deploy job authenticates the locked restore with
+  `GITHUB_TOKEN` (`packages: read`) via `setup-dotnet` `source-url`. A local rehearsal of the
+  same steps needs a `read:packages` token out of band (user-level `nuget.config`).
 
 - Cache key: `(app, tenant, capability)` read from the current service token payload; the client
   defaults to a 30 s TTL clamped at 60 s.
@@ -215,5 +221,5 @@ Executed on `feat/f1-nexolaboral-rls-and-sdk-prep` with .NET SDK 11.0.100 and a 
 10. **SDK consumed as a package (vendoring removed).** The vendored copy was replaced by the
     official `NexoLaboral.Entitlements.Client` **1.0.0** package (exact version, no floating
     ranges) from GitHub Packages. Future SDK changes are consumed by bumping the pinned version
-    in `Directory.Packages.props` (plus the lock files), not by re-vendoring. Local and Docker
-    builds need a `read:packages` token out of band; see §2.
+    in `Directory.Packages.props` (plus the lock files), not by re-vendoring. Local builds need a
+    `read:packages` token out of band; see §2.
