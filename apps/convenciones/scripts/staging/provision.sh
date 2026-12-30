@@ -76,6 +76,24 @@ else
 fi
 rm -f "$BUCKETS"
 
+# Earlier exercise runs used fixed template emails in this platform row while creating the Auth
+# users with per-run addresses. Those leftovers can block the unique user_account_email_key.
+# Remove the legacy fixed-email accounts (the #178 actor-detach fix permits the audit-row delete),
+# then let the current run use the generated addresses consistently in Auth and the control plane.
+LEGACY_EMAILS="'tenant-a@staging.invalid','tenant-b@staging.invalid'"
+LEGACY_IDS="$(psql_scalar "select coalesce(string_agg(id::text, ' '), '') from platform.user_account where lower(email) in ($LEGACY_EMAILS);")"
+if [ -n "$LEGACY_IDS" ]; then
+  echo "removing legacy staging accounts from earlier runs"
+  for legacy_id in $LEGACY_IDS; do
+    admin_curl -X DELETE "$SUPABASE_URL/auth/v1/admin/users/$legacy_id" >/dev/null || true
+  done
+  psql_run -c "
+    delete from platform.user_role where user_id in (select id from platform.user_account where lower(email) in ($LEGACY_EMAILS));
+    delete from platform.user_profile where user_id in (select id from platform.user_account where lower(email) in ($LEGACY_EMAILS));
+    delete from platform.user_account where lower(email) in ($LEGACY_EMAILS);
+  " >/dev/null
+fi
+
 create_user() {
   local email="$1" password="$2"
   local payload
@@ -98,6 +116,8 @@ sed \
   -e "s/COMPANY_B_UUID/$COMPANY_B/g" \
   -e "s/__USER_A_UUID__/$USER_A/g" \
   -e "s/__USER_B_UUID__/$USER_B/g" \
+  -e "s/__EMAIL_A__/$EMAIL_A/g" \
+  -e "s/__EMAIL_B__/$EMAIL_B/g" \
   docs/operations/staging-ai-tenants-auto.sql | psql_run
 
 {

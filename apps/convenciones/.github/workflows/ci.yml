@@ -166,3 +166,6 @@ jobs:
 
       - name: Prove the deployment cannot enable the worker
         run: bash tests/deploy/worker-disabled-guard.test.sh
+
+      - name: Prove staging provisioning uses the exercise emails
+        run: bash tests/staging/provision-email-contract.test.sh

@@ -20,8 +20,8 @@ on conflict (id) do update set name = excluded.name;
 -- Platform identity mirrors each Supabase Auth user.
 insert into platform.user_account (id, email, display_name)
 values
-    ('__USER_A_UUID__', 'tenant-a@staging.invalid', 'Staging Tenant A'),
-    ('__USER_B_UUID__', 'tenant-b@staging.invalid', 'Staging Tenant B')
+    ('__USER_A_UUID__', '__EMAIL_A__', 'Staging Tenant A'),
+    ('__USER_B_UUID__', '__EMAIL_B__', 'Staging Tenant B')
 on conflict (id) do update
 set email = excluded.email,
     display_name = excluded.display_name;
