@@ -33,7 +33,7 @@ mostrar resultados obsoletos; el árbol de `main` es la fuente de verdad).
 | M1 | ✅ limpio, main sincronizada | ✅ limpio, main sincronizada (post #176) | ✅ limpio, main sincronizada (post #104) | ✅ limpio, main sincronizada (post #54) | 🟢 |
 | M2 | ✅ sin PRs abiertos | ✅ sin PRs abiertos | ✅ sin PRs abiertos | ✅ sin PRs abiertos | 🟢 |
 | M3 | ✅ tag `sdk-v1.0.0` | ✅ sin tags | ✅ sin tags | ✅ sin tags | 🟢 |
-| M4 | 🟡 gitleaks en CI (PR #20); escaneo de historial completo pendiente de ejecución local/CI | ídem (CI verde) | ídem (CI verde) | ídem (CI verde) | 🟡 escaneo de historial completo pendiente |
+| M4 | 🟢 escaneo gitleaks de historial completo ejecutado 2026-12-30 (contenedor efímero `ghcr.io/gitleaks/gitleaks:latest`, `--redact`): 46 commits, 2 hallazgos, ambos falsos positivos (placeholder `Idempotency-Key` en README y `OPERATOR_SECRET=integration-*` en script de integración); gitleaks en CI desde PR #20 | ídem (CI verde) | ídem (CI verde) | ídem (CI verde) | 🟢 escaneo de historial completo ejecutado en los 4 repos |
 | M5 | ❌ `git-filter-repo` no instalado en la máquina (ni pip disponible) | — | — | — | 🔴 alternativas sin instalación local documentadas (contenedor/CI/host Fedora) |
 | M6 | 2 workflows (`ci.yml`, `sdk-release.yml`) | 7 workflows | 3 workflows | 3 workflows (ci.yml, codeql.yml + CodeQL autenticado) | 🟢 inventario completo; plan `app-<x>.yml` pendiente por app |
 | M7 | n/a (fuente del SDK) | ✅ paquete 1.0.0 (PR #176) | ✅ paquete 1.0.0 (PR #104) | ✅ paquete 1.0.0 (PR #54) | 🟢 **fase intermedia cerrada: las 3 apps consumen el paquete** |
@@ -56,13 +56,33 @@ deploy manual de stage** en convencion-aspire-ai y bp-laboral; sin el secret/cre
 o restore falla rápido con 401 contra `nuget.pkg.github.com` (por diseño, sin fallback
 silencioso). Nunca commitear tokens ni usar `ARG` con el token (queda en el historial/capas).
 
+## Escaneo gitleaks de historial completo (M4, 2026-12-30)
+
+Ejecutado con el contenedor efímero `ghcr.io/gitleaks/gitleaks:latest`
+(`gitleaks detect --source <repo> --report-format json --redact`) sobre el historial completo de
+los 4 repos clonados en la máquina. Sin valores de secretos en este documento (solo archivo,
+commit, regla y veredicto):
+
+| Repo | Commits | Hallazgos | Detalle (regla / archivo / commit) | Veredicto |
+|---|---|---|---|---|
+| `nexolaboral-platform` | 46 | 2 | `generic-api-key` / `README.md` @ `abd1e5c` (placeholder `Idempotency-Key` UUID de ejemplo en curl) · `generic-api-key` / `scripts/test-integration.sh` @ `c143043` (`OPERATOR_SECRET=integration-*`, credenciales sintéticas del entorno de integración) | **Falsos positivos** — placeholders de ejemplo/entorno de integración, no secretos reales |
+| `convencion-aspire-ai` | 191 | 1 | `generic-api-key` / `tests/Convenciones.IntegrationTests/AuthorizationTests.cs` @ `247e0e6` (clave de test descriptiva pasada como `signingKey` en un test de autorización; literal omitido a propósito para no disparar el scanner de CI) | **Falso positivo** — clave de test, no un secreto |
+| `bp-laboral` | 132 | 0 | — | **Limpio** |
+| `avila-erp` | 116 | 0 | — | **Limpio** |
+
+Conclusión M4: **sin secretos reales en el historial de los 4 repos**. Los 3 hallazgos son
+falsos positivos verificables (placeholders de ejemplo, credenciales sintéticas de integración y
+una clave de test descriptiva). Los reportes JSON completos (con `--redact`, sin valores) no se
+commitean; se conservan localmente en `.coda/tmp/m4/` (fuera del control de versiones).
+
 ## Pendientes y riesgos aceptados
 
 1. **Smoke real en el droplet sigue sin ejecutarse** (P1–P9 sin cambios; sin acceso al droplet
    desde esta máquina). Detalle en el roadmap §Plan de un solo droplet.
 2. **Migración a monorepo no comienza**: M5 sigue en rojo (alternativas documentadas en el
-   roadmap); M4/M8 en amarillo; el primer `git filter-repo` requiere M1–M8 100% verde y
-   decisión explícita del owner.
+   roadmap); M8 en amarillo; el primer `git filter-repo` requiere M1–M8 100% verde y
+   decisión explícita del owner. M4 quedó 🟢 el 2026-12-30 con el escaneo de historial completo
+   (ver sección arriba).
 3. **Validación en vivo de la autenticación P7 pendiente** en el próximo deploy manual de stage
    de convencion-aspire-ai (`confirm=deploy`) y bp-laboral (`workflow_dispatch` en `do-test`);
    el código y la configuración ya están mergeados (ver sección arriba).
