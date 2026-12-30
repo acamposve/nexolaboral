@@ -277,12 +277,17 @@ los 4 clones en `C:\projects`):
 | M7 | n/a (fuente del SDK) | ✅ paquete 1.0.0 (PR #176 mergeado 2026-12-30) | ✅ paquete 1.0.0 (PR #104 mergeado 2026-12-30) | ✅ paquete 1.0.0 (PR #54 mergeado 2026-12-30) | 🟢 **fase intermedia cerrada: las 3 apps consumen `NexoLaboral.Entitlements.Client 1.0.0` por `PackageReference`; cero copias vendoreadas en `main`** (evidencia: `docs/F0_22_RISKS_AND_LIMITATIONS.md`) |
 | M8 | ✅ sin issues abiertos | ❌ 3 issues abiertos (#137, #52, #47) | ✅ sin issues abiertos | ✅ sin issues abiertos | 🟡 cerrar/migrar issues de convencion-aspire-ai antes de archivar |
 
+**Actualización 2026-12-30:** M4 y M7 están 🟢; M5 pasa a 🟡 con la vía de contenedor efímero
+ya probada (pendiente de decisión del owner); M8 sigue 🟡 con los issues #52 y #47 de
+`convencion-aspire-ai` (#137 ya cerrado). El smoke real P1–P9 quedó cerrado; ver
+`docs/F0_22_RISKS_AND_LIMITATIONS.md` §Smoke real P1–P9.
+
 **Alternativa para M5 sin instalar nada en la máquina Windows (2026-12-29, PR #21):** el
 bloqueo de M5 es sólo de entorno local; `git-filter-repo` no necesita instalarse en el host si
 se ejecuta de cualquiera de estas formas equivalentes (eligiendo **una** y documentándola en el
 PR de importación):
 
-1. **Contenedor efímero (recomendada):** `docker run --rm -v <repo>:/work -w /work
+1. **Contenedor efímero (recomendada, vía ya probada):** `docker run --rm -v <repo>:/work -w /work
    ghcr.io/newren/git-filter-repo:latest --analyze` (y `--replace-text`/`--path` según el plan
    de importación). El contenedor monta un clon desechable, no deja rastro en la máquina y la
    versión queda fija por digest. Requiere Docker Desktop (ya presente: 29.10.2) y ejecutarlo
@@ -297,35 +302,42 @@ PR de importación):
    se ejecuta allí sobre el clon desechable.
 
 En cualquiera de las tres vías, la regla no cambia: **ningún `git filter-repo` se ejecuta hasta
-que M1–M8 esté 100% verde** (hoy M5 sigue en rojo por definición y M4/M8 en amarillo; M7 quedó
-🟢 el 2026-12-30 con los PRs #176/#104/#54) y haya decisión explícita del owner con la tabla
-completa delante. La ejecución en contenedor/CI es la alternativa documentada, no una
-autorización: el bloqueo de la tabla M se mantiene hasta que el owner lo levante explícitamente.
+que M1–M8 esté 100% verde** (hoy M4 está 🟢, M5 está 🟡 con la vía de contenedor efímero probada
+y pendiente de la decisión del owner, y M8 está 🟡 por los issues #52/#47; M7 quedó 🟢 el
+2026-12-30 con los PRs #176/#104/#54) y haya decisión explícita del owner con la tabla completa
+delante. La ejecución en contenedor/CI es la alternativa documentada, no una autorización: el
+bloqueo de la tabla M se mantiene hasta que el owner lo levante explícitamente.
 
 Reglas durante la migración: un repo por vez en el orden propuesto, un PR de importación por
 
 ### Plan de un solo droplet (precondiciones extendidas P1–P9 + D1–D3)
 
-Las precondiciones P1–P9 de `docs/F1_STAGE_SMOKE_EVIDENCE.md` §3 son la base; para coexistir
-con las tres apps se extienden con requisitos de coexistencia:
+Las precondiciones P1–P9 de `docs/F1_STAGE_SMOKE_EVIDENCE.md` §3 son la base (ese documento
+conserva el borrador histórico; el estado vigente al 2026-12-30 está en
+`docs/F0_22_RISKS_AND_LIMITATIONS.md` §Smoke real P1–P9); para coexistir con las tres apps se
+extienden con requisitos de coexistencia:
 
 | # | Precondición | Estado F1 | Requisito del droplet único |
 |---|---|---|---|
-| P1 | Acceso SSH al droplet desde la máquina del operador | ❌ Falta | Igual, más usuario no-root y Docker instalado |
-| P2 | `deploy/.env` real (sin `REPLACE_WITH_*`, `PLATFORM_KNOWN_PROXIES`, `PLATFORM_ADMIN_ALLOWED_IPS`) | ❌ Falta | + variables de las 3 apps (tokens de servicio, `ServiceTokenFile`) |
-| P3 | Stack de plataforma sano (postgres, migrator, api, dashboard, edge) | ❌ Sin acceso | + contenedores de las 3 apps en el mismo compose |
-| P4 | Tenant/capability/entitlements provisionados (convenciones) | ❌ Pendiente | + tenants `avila` y `bplaboral` |
-| P5 | Service tokens acuñados (convenciones) | ❌ Requiere P1+P2 | + tokens de `avila` y `bplaboral` |
-| P6 | Worker de Convenciones desplegado en stage | ❌ Pendiente | + jobs de BP Laboral en el mismo droplet |
-| P7 | Imagen de Ávila construida y desplegable | ❌ No existe | + imágenes de BP Laboral y Convenciones, por SHA desde CI |
-| P8 | Provisionamiento de Ávila (tenant, capability, token) | ❌ Pendiente | + capabilities de BP Laboral |
-| P9 | Ventana coordinada para kill switch global `*` | ❌ Pendiente | + kill switch probado contra las 3 apps |
+| P1 | Acceso SSH al droplet desde la máquina del operador | ✅ `bplaboral-test` (143.198.75.45) accesible por SSH | Igual, más usuario no-root y Docker instalado |
+| P2 | `deploy/.env` real (sin `REPLACE_WITH_*`, `PLATFORM_KNOWN_PROXIES`, `PLATFORM_ADMIN_ALLOWED_IPS`) | ✅ `deploy/.env` real (600), `validate-env.sh` en verde; `PLATFORM_KNOWN_PROXIES` configurado; Admin API por loopback interno | + variables de las 3 apps (tokens de servicio, `ServiceTokenFile`) |
+| P3 | Stack de plataforma sano (postgres, migrator, api, dashboard, edge) | ✅ `platform-postgres` solo en red interna; `platform-migrator` ejecutado; api/dashboard healthy; `platform-edge` en 80/443; sin colisión con 5080/5432/8443 | + contenedores de las 3 apps en el mismo compose |
+| P4 | Tenant/capability/entitlements provisionados (convenciones) | ✅ 3 tenants activos (`stage-pilot`: convenciones, bplaboral, avila); 8/8 capabilities; mapeos 1:1 | + tenants `avila` y `bplaboral` |
+| P5 | Service tokens acuñados (convenciones) | ✅ 3 service tokens (modo 600, TTL 900 s) verificados 200 allowed por Caddy | + tokens de `avila` y `bplaboral` |
+| P6 | Worker de Convenciones desplegado en stage | ✅ `deploy.yml` run 52804974093 success (2026-12-30) | + jobs de BP Laboral en el mismo droplet |
+| P7 | Deploy/autenticación NuGet de las apps desplegables; Ávila sin Docker/deploy documentado | ✅ deploy de bp-laboral (run 52805659748) y de convencion (run 52804974093) en success; Ávila CI/CodeQL verdes con 1.0.0 | + imágenes de BP Laboral y Convenciones, por SHA desde CI |
+| P8 | Provisionamiento de Ávila (tenant, capability, token) | ✅ tenant avila activo, 6 capabilities y service token; sin deploy de la app | + capabilities de BP Laboral |
+| P9 | Ventana coordinada para kill switch global `*` | ✅ drill `p9drill`: 8/8 allowed → 8/8 `kill_switch_active` → 8/8 allowed; 2 eventos auditados | + kill switch probado contra las 3 apps |
 | D1 | Recursos por servicio (`mem_limit`/`cpus`) y alertas de disco/memoria | — | Nuevo: un worker de una app no puede dejar sin memoria a la plataforma |
 | D2 | Backups y restauración probada por base/app | — | Nuevo: restauración independiente por app |
 | D3 | Rollback por servicio con el SHA anterior sin redeploy del resto | — | Nuevo: ensayado en stage antes de producción |
 
+Estado al 2026-12-30: P1–P9 cerrados; evidencia en
+`docs/F0_22_RISKS_AND_LIMITATIONS.md` §Smoke real P1–P9.
+
 Criterio de entrada del droplet único: fase intermedia cerrada (las tres apps consumiendo el
-paquete SDK), P1–P9 resueltos y D1–D3 ensayados en stage con las tres apps en carga.
+paquete SDK), P1–P9 resueltos (smoke real 2026-12-30; Ávila sin Docker/deploy documentada) y
+D1–D3 ensayados en stage con las tres apps en carga.
 
 ---
 
