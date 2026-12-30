@@ -257,6 +257,12 @@
           "Microsoft.Extensions.Logging": "10.0.15"
         }
       },
+      "NexoLaboral.Entitlements.Client": {
+        "type": "CentralTransitive",
+        "requested": "[1.0.0, )",
+        "resolved": "1.0.0",
+        "contentHash": "KQ/xHaxYLvdUSkgkIJpdwxYj3q5mJaZbogHf+2LP2mbgxcsJPj1O+c7uHhtz5FjeCahD5ItHsvEFjh1Rfpce8w=="
+      },
       "Npgsql.EntityFrameworkCore.PostgreSQL": {
         "type": "CentralTransitive",
         "requested": "[10.0.4, )",
@@ -267,11 +273,6 @@
           "Microsoft.EntityFrameworkCore.Relational": "[10.0.15, 11.0.0)",
           "Npgsql": "10.0.4"
         }
-      },
-      "nexolaboral.entitlements.client": {
-        "type": "Transitive",
-        "resolved": "1.0.0",
-        "contentHash": "/0fsWUoLTw1LwyOI1RwGKgq4tsRCQpYRUYHrLGZjdACx2kRFp6IJMOo6Hfoho3qz0mSSz2cCPIzEuFhLAyrLMA=="
       }
     }
   }

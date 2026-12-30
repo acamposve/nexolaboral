@@ -308,10 +308,11 @@
       "bplaboral.domain": {
         "type": "Project"
       },
-      "nexolaboral.entitlements.client": {
-        "type": "Transitive",
+      "NexoLaboral.Entitlements.Client": {
+        "type": "CentralTransitive",
+        "requested": "[1.0.0, )",
         "resolved": "1.0.0",
-        "contentHash": "/0fsWUoLTw1LwyOI1RwGKgq4tsRCQpYRUYHrLGZjdACx2kRFp6IJMOo6Hfoho3qz0mSSz2cCPIzEuFhLAyrLMA=="
+        "contentHash": "KQ/xHaxYLvdUSkgkIJpdwxYj3q5mJaZbogHf+2LP2mbgxcsJPj1O+c7uHhtz5FjeCahD5ItHsvEFjh1Rfpce8w=="
       }
     }
   }
