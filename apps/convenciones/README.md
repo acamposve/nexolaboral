@@ -12,13 +12,13 @@ legislation, tracking the negotiation that produced them, and publishing the res
 
 ## Current status
 
-*As of 2026-11-29.*
+*As of 2026-12-31.*
 
 | Area | State |
 |---|---|
 | MVP workflows (T1–T14) | implemented and tested: documents and processing, agreements/clauses, comparison, legal library, negotiation, publishing/portal, administration/audit, web client |
-| CI (T15) | green on `main` (`aab93bc`, run [46169065648](https://github.com/acamposve/convencion-aspire-ai/actions/runs/46169065648)): Release build with warnings as errors, unit/integration/architecture tests on real PostgreSQL containers, migrations and seed on a fresh database, web typecheck/tests/build with bundle scan, secret scan |
-| Staging (T18) | previous deployment at <https://138-197-15-40.sslip.io>; this branch moves TLS to the shared platform edge, identity to platform OIDC and documents to a local volume. Deployment remains manual and gated; AI worker `Worker__Enabled=false` by default |
+| CI | green on `main` via `convenciones-ci.yml`: Release build with warnings as errors, unit/integration/architecture tests on real PostgreSQL containers, migrations and seed on a fresh database, web typecheck/tests/build with bundle scan, secret scan |
+| Staging (T18/A5) | deployed at <https://209-38-70-87.sslip.io/convenciones/> behind the shared platform edge; database `platform-postgres`, identity `platform-oidc`, documents volume `convenciones_documents_data`. Deployment is manual and gated: `platform-deploy.yml` for `platform/` and `convenciones-deploy.yml` for this app. AI worker `Worker__Enabled=false` by default |
 | Production-v1 remediation (P1/P2) | implemented and merged; the AI quality gate (P1-006) is still open — see [the task index](docs/tasks/README.md#production-readiness-remediation-production-v1-audit) |
 | Production | **not approved.** No production environment, no real contract data, no signed release gate |
 | Open decisions | [pending owner sign-offs](docs/operations/owner-signoffs.md) |
@@ -86,9 +86,10 @@ Out of scope: data migration from MySQL, microservices, mobile apps, offline mod
 
 ## Key product decisions
 
-- **A single SuperAdmin is provisioned at first run.** This is the only account created outside
-  the application. **Every other user, administrator, role, and permission is created inside the
-  application** by an authorised administrator (constitution Art. VI.6).
+- **A single local SuperAdmin is provisioned at first run.** The platform identity is provisioned
+  through the platform admin API (`POST /v1/admin/users`) or the invitation endpoint; the local account,
+  roles and permissions for every other user are created through the application by an authorised
+  administrator (constitution Art. VI.6).
 - **Reference catalogs are seeded** from curated, hand-reviewed data — countries, states,
   municipalities, comparison headings. This is reference data authored for the new system, never
   business records and never a MySQL migration (constitution Art. V.3).

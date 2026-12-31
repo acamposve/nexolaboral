@@ -8,6 +8,7 @@
     <Project Path="src/Convenciones.Backup/Convenciones.Backup.csproj" />
     <Project Path="src/Convenciones.Catalog/Convenciones.Catalog.csproj" />
     <Project Path="src/Convenciones.Comparison/Convenciones.Comparison.csproj" />
+    <Project Path="src/Convenciones.Database/Convenciones.Database.csproj" />
     <Project Path="src/Convenciones.Documents/Convenciones.Documents.csproj" />
     <Project Path="src/Convenciones.Identity/Convenciones.Identity.csproj" />
     <Project Path="src/Convenciones.Legal/Convenciones.Legal.csproj" />

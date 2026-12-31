@@ -4,6 +4,12 @@
 **Scope:** design only. Nothing in this document is implemented; every "exists" claim was verified in the
 source, every "proposed" item is marked as such.
 
+**A5 deployment update (2026-12-31):** the design below was written against the pre-A5 Supabase
+deployment. The deployed stack is `platform-postgres`, `platform-oidc` (served by `platform-api`) and
+the `convenciones_documents_data` local volume; deployment uses `platform-deploy.yml` and
+`convenciones-deploy.yml`. Supabase references in this historical design are superseded by
+[deployment.md](../operations/deployment.md).
+
 ---
 
 ## 1. Executive summary
@@ -39,16 +45,16 @@ version, tokens and confidence.
 | Area | What exists today | Evidence |
 |---|---|---|
 | Upload | `POST /documents` (multipart, PDF only, ≤ 20 MiB), checksum, staged validation with PdfPig, bytes to `IDocumentStorage` | `DocumentEndpoints.UploadAsync`, `PdfValidator` |
-| Storage | `SupabaseDocumentStorage` writes to a private Supabase bucket; keys are `{companyId}/{yyyy}/{MM}/{documentId}.pdf` | `SupabaseDocumentStorage`, `DocumentKeys` |
+| Storage | `IDocumentStorage` writes to the private `convenciones_documents_data` volume; keys are `{companyId}/{yyyy}/{MM}/{documentId}.pdf` | local storage adapter, `DocumentKeys` |
 | Text extraction | `POST /documents/{id}/extract` is **synchronous**, returns `200` with the final state; `platform.document.extraction_status` ∈ `NotRequested, Requested, InProgress, Completed, Failed`; 3 attempts max; 409 on already completed | `DocumentExtractionEndpoints`, `ExtractionStatus` |
 | Text storage | One `platform.document_text` row per document (`content`, `char_count`) | migration `20260101000200`, `DocumentText` |
 | Async design | **None.** ADR-018 records the deviation; `202 + polling` is the documented path when work becomes genuinely asynchronous (FUT-01) | `decisions.md` ADR-018, `solution-architecture.md` §7 |
-| Auth | JWT from Supabase (ES256, OIDC discovery), capabilities per endpoint, `SessionResolutionMiddleware` | `IdentityServiceCollectionExtensions`, `EndpointSecurity` |
+| Auth | JWT from platform OIDC (discovery/JWKS), capabilities per endpoint, `SessionResolutionMiddleware` | `IdentityServiceCollectionExtensions`, `EndpointSecurity` |
 | Tenancy | `Document.CompanyId`; app-level `TenantScope.CanAccess` in `DocumentAccess`; RLS on `platform.document` is **capability-only today**, not company-scoped | `DocumentAccess.cs`, `20260101001000_rls_policies.sql` |
 | Audit | `IAuditable` + interceptor writes `platform.audit_entry` in the same transaction | `AuditInterceptor` |
 | Frontend | Documents screen with upload control and a **Procesar** button that calls `POST /documents/{id}/extract` and updates the row | `DocumentsPage.tsx`, `DocumentCard.tsx` |
 | Tests | 64 unit + 154 integration (Testcontainers PostgreSQL); web 59; DB constraint/RLS suites | CI run on `main` |
-| Deploy | One droplet, compose (api + web), Supabase PostgreSQL/Auth/Storage, GHCR, GitHub Actions | `deploy/`, `docs/operations/deployment.md` |
+| Deploy | One droplet, shared platform edge, `platform-postgres`, `platform-oidc`, local documents volume, GHCR, GitHub Actions | `deploy/`, `docs/operations/deployment.md` |
 
 **Finding that matters for this feature:** document tenancy is enforced in application code
 (`DocumentAccess`), and the RLS policy on `platform.document` only checks `is_active_user()` and
@@ -78,9 +84,9 @@ sequenceDiagram
     actor U as Usuario (navegador)
     participant SPA as SPA
     participant API as API (.NET)
-    participant DB as PostgreSQL (Supabase)
+    participant DB as PostgreSQL (platform-postgres)
     participant W as Worker (.NET)
-    participant ST as Supabase Storage
+    participant ST as Document volume
     participant AI as Proveedor de IA
 
     U->>SPA: pulsa "Procesar"
@@ -204,7 +210,7 @@ model, prompt version and confidence.
 flowchart LR
     SPA[SPA React] -->|POST /process · poll| API[Convenciones.Api]
     API -->|insert run · read status| DB[(PostgreSQL)]
-    API -->|signed/streamed access| ST[(Supabase Storage)]
+    API -->|streamed access| ST[(convenciones_documents_data)]
     W[Convenciones.Worker] -->|SKIP LOCKED| DB
     W -->|download PDF| ST
     W -->|JSON schema| AI[Proveedor IA]

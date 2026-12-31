@@ -3,6 +3,10 @@
 **Status: partly decided.** Section 1 records the ten decisions the Product Owner has now taken;
 section 2 lists what is still outstanding.
 
+**A5 deployment note (2026-12-31):** the deployed identity provider is `platform-oidc` and the database
+is `platform-postgres`; Supabase references in earlier ADRs are historical. The H-1 note in ADR-030
+records the platform user-provisioning flow.
+
 Documents: [mvp-scope.md](mvp-scope.md) · [solution-architecture.md](solution-architecture.md) ·
 [domain-model.md](domain-model.md) · [api-contracts.md](api-contracts.md) · [security-model.md](security-model.md)
 
@@ -726,7 +730,7 @@ moment it is published, which is a product decision recorded here rather than an
 |---|---|
 | Microservices per module | Constitution Art. IV.1; no independent scaling or team need |
 | CQRS + MediatR + pipeline behaviours | One handler per use case; the pipeline would carry logging and validation that filters already provide |
-| Message broker + outbox now | No asynchronous workload exists (ADR-018) |
+| Message broker + outbox now | The AI pipeline uses a PostgreSQL-backed queue and worker; a broker is still not needed (ADR-018) |
 | Generic `IRepository<T>` | Hides the projection capability the comparison query needs; `DbContext` is already the unit of work |
 | Schema-per-module Database-per-module | Cross-module atomicity required for promotion; 6 migration histories for a boundary still enforced by review |
 | Domain events / dispatcher | Only cross-aggregate effect is audit, handled by an interceptor |

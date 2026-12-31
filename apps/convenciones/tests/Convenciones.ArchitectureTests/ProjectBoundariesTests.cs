@@ -36,7 +36,12 @@ public sealed class ProjectBoundariesTests
 
     private static readonly string[] PlatformModules = ["Convenciones.Documents"];
 
-    private static readonly string[] Kernel = ["Convenciones.Catalog", "Convenciones.Identity"];
+    private static readonly string[] Kernel =
+    [
+        "Convenciones.Catalog",
+        "Convenciones.Database",
+        "Convenciones.Identity",
+    ];
 
     private static readonly string[] Composition = ["Convenciones.Api", "Convenciones.Worker", "Convenciones.Backup"];
 
@@ -59,6 +64,7 @@ public sealed class ProjectBoundariesTests
                 "Convenciones.Catalog",
                 "Convenciones.Clauses",
                 "Convenciones.Comparison",
+                "Convenciones.Database",
                 "Convenciones.Documents",
                 "Convenciones.Identity",
                 "Convenciones.Legal",
@@ -71,14 +77,21 @@ public sealed class ProjectBoundariesTests
             ["Convenciones.Catalog"] = ["Convenciones.Identity"],
             ["Convenciones.Clauses"] = ["Convenciones.Catalog"],
             ["Convenciones.Comparison"] = ["Convenciones.Agreements", "Convenciones.Catalog"],
+            ["Convenciones.Database"] = [],
             ["Convenciones.Documents"] = ["Convenciones.Catalog"],
             ["Convenciones.Identity"] = [],
             ["Convenciones.Legal"] = ["Convenciones.Catalog"],
-            ["Convenciones.Migrator"] = [],
+            ["Convenciones.Migrator"] = ["Convenciones.Database"],
             ["Convenciones.Negotiation"] = ["Convenciones.Catalog"],
             ["Convenciones.Publishing"] = ["Convenciones.Agreements", "Convenciones.Catalog"],
             ["Convenciones.ServiceDefaults"] = [],
-            ["Convenciones.Worker"] = ["Convenciones.Ai", "Convenciones.Clauses", "Convenciones.Documents"],
+            ["Convenciones.Worker"] =
+            [
+                "Convenciones.Ai",
+                "Convenciones.Clauses",
+                "Convenciones.Database",
+                "Convenciones.Documents",
+            ],
         };
 
     private static readonly Regex NamespacePattern = new(
@@ -175,9 +188,9 @@ public sealed class ProjectBoundariesTests
     public void The_worker_references_only_the_modules_it_executes()
     {
         SourceGraph()["Convenciones.Worker"].ShouldBe(
-            ["Convenciones.Ai", "Convenciones.Clauses", "Convenciones.Documents"],
+            ["Convenciones.Ai", "Convenciones.Clauses", "Convenciones.Database", "Convenciones.Documents"],
             ignoreOrder: true,
-            customMessage: "the worker executes the extraction and classification pipeline; a new stage is a reviewed dependency");
+            customMessage: "the worker executes the extraction and classification pipeline and shares the database connection helper; a new dependency is reviewed");
     }
 
     [Fact]

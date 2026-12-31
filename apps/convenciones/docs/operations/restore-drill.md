@@ -1,17 +1,20 @@
 # T19 restore drill — timed backup and restore of a production-shaped set
 
+**A5 note (2026-12-31):** the measured run predates the shared platform deployment; **Supabase** names
+below are historical. The current target is `platform-postgres` with the
+`convenciones_documents_data` volume. The timings remain a local baseline, not an RTO for that platform.
+
 **Status:** measured on 2026-11-22, one run, on a disposable local PostgreSQL 17 container. The numbers
 below are an **environment-specific baseline** for this workstation, not a production RTO and not a
 commitment of any kind. **Decided by the owner on 2026-11-29 and re-sequenced the same day:** T19 AC1 closes
 on this measured baseline, the target policy stays **30 daily copies + 12 monthly** over a **daily** backup to
 an external `age`-encrypted destination, with an **RTO target of 1 hour** and **RPO up to 24 h** (no PITR),
-and a drill against a Supabase target remains a condition for any release note that quotes a recovery time
+and a drill against the current `platform-postgres` target remains a condition for any release note that quotes a recovery time
 ([owner sign-offs §3](owner-signoffs.md#3-already-decided-for-context)).
 
 The daily schedule and Phases 2–5 of the backup job start at **the first real contract with client data in
-production**. Until then: Supabase native daily backups (needs the **Pro plan** — confirm before go-live;
-7 days, no Storage, not downloadable) plus a **monthly encrypted export** to the bucket by dispatch or by hand
-with the Phase 1 pipeline CI already proves.
+production**. Until then the unified database + `convenciones_documents_data` workflow exists but is disabled
+by default; an operator runs it by dispatch or by hand, and no provider-native backup is assumed.
 
 This drill exists because T19's first acceptance criterion is that "a restore is rehearsed and timed, with
 the measured duration recorded", and because [P1-007 §7](p1-007-backup-restore.md)
@@ -32,8 +35,8 @@ Establishes, for the logical backup tool `src/Convenciones.Backup` on this host:
 Does **not** establish, and does not claim:
 
 - a production RTO. The target was a local container on the same disk as the backup set; production is a
-  managed Supabase project reached over a network with its own pooler, disk and cold-cache behaviour;
-- the cost or duration of a **Supabase Storage** export/import: the storage side of this drill is a
+  managed platform PostgreSQL target reached over a network with its own disk and cold-cache behaviour;
+- the cost or duration of a **remote object-storage** export/import: the storage side of this drill is a
   directory copy of a local filesystem, which is exactly what the tool supports and not what the provider
   does ([P1-007 §8](p1-007-backup-restore.md#8-limitations));
 - managed PITR. No point-in-time recovery was tested or assumed;
@@ -235,20 +238,20 @@ Reading it honestly:
   paid once. The tool does not instrument its internal phases, so the split between migration, data load,
   file copy and the embedded `check` is an **inference** from the separately measured 3.6 s migration run,
   not a measurement.
-- The backup and the restore target shared one physical disk and one CPU with no network. A Supabase
-  restore reads over the network through the session pooler and writes into managed storage.
+- The backup and the restore target shared one physical disk and one CPU with no network. A
+  `platform-postgres` restore reads over the network and writes into managed storage.
 - One run, no repetition: this is a measured baseline, not a distribution.
 
 **Operational caveat (explicit):** these timings are specific to this workstation, this Docker Desktop VM,
 this PostgreSQL 17 container and local-disk I/O. They must **not** be read as a production RTO, and they do
-not predict a Supabase restore over the network, a provider-side storage export, or the provider's own
+not predict a `platform-postgres` restore over the network, a provider-side storage export, or the provider's own
 maintenance behaviour. The RTO to publish is the one measured against the production-shaped set in the
 production target environment, after the owner decides which RTO to rehearse
 ([owner sign-off #3](../operations/owner-signoffs.md)).
 
 ## 7. Limits of this drill
 
-- Local only; no Supabase project, no pooler, no TLS, no cross-region path, no provider storage export.
+- Local only; no remote platform target, no TLS, no cross-region path, no provider storage export.
 - The connection used the cluster superuser, so row-level security was bypassed during seed and restore
   (`session_replication_role = replica`), exactly as the tool's documented privilege model requires
   ([P1-007 §8](p1-007-backup-restore.md#8-limitations)). A privileged operator credential is the
@@ -264,8 +267,8 @@ production target environment, after the owner decides which RTO to rehearse
   figure with its caveat, instead of an estimate.
 - [P1-007 §7](p1-007-backup-restore.md) records the same number and
   keeps "no numerical RTO/RPO commitment" as the policy: a local baseline is not a promise.
-- The drill must be repeated (a) after the owner decides the RTO to rehearse, and (b) against a Supabase
-  target before any release note mentions recovery time.
+- The drill must be repeated (a) after the owner decides the RTO to rehearse, and (b) against the
+  `platform-postgres` target before any release note mentions recovery time.
 
 ## 9. Reproduction and cleanup
 

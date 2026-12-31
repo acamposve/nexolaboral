@@ -1,7 +1,8 @@
 # Solution architecture — Convenciones
 
-**Status: proposed for approval.** Decisions are recorded in [decisions.md](decisions.md) as ADRs;
-the ones needing sign-off are marked **[A-nn]**.
+**Status: implemented and deployed in staging (A5, 2026-12-31).** The original proposals and
+approval items remain in [decisions.md](decisions.md); the current deployed topology is in
+[deployment.md](../operations/deployment.md).
 
 Scope reference: [mvp-scope.md](mvp-scope.md). Domain detail: [domain-model.md](domain-model.md).
 Contracts: [api-contracts.md](api-contracts.md). Security: [security-model.md](security-model.md).
@@ -12,9 +13,10 @@ Contracts: [api-contracts.md](api-contracts.md). Security: [security-model.md](s
 
 | Constraint | Source | Consequence |
 |---|---|---|
-| .NET Aspire orchestrates local development | constitution Art. III | `AppHost` is the only entry point for running the stack |
+| .NET Aspire orchestrates local development | constitution Art. III | `AppHost` remains the orchestration target; the verified direct-run fallback is in [local-development.md](../operations/local-development.md) |
 | ASP.NET Core API | Art. III | Single API process for the MVP |
-| PostgreSQL on Supabase | Art. III | Npgsql provider; Supabase-local for tests |
+| PostgreSQL on the shared platform (`platform-postgres`) | Art. III + platform integration | Npgsql provider; disposable PostgreSQL containers for tests |
+| Platform OIDC + local document volume | platform integration | ASP.NET Core Identity + OpenIddict in `platform-api`; private `convenciones_documents_data` volume |
 | EF Core + Npgsql data access | Art. III | No hand-written SQL layer, no second ORM |
 | React + Vite + MUI | Art. III | No Tailwind, no other UI kit |
 | Clean Architecture, business modules | Art. IV | Dependency direction enforced |
@@ -39,30 +41,32 @@ graph TB
         WEB["Web dev server<br/>Vite"]
     end
 
-    subgraph Supabase["Supabase (remote, approval-gated)"]
-        PG[("PostgreSQL")]
-        AUTH["Auth (GoTrue)"]
-        STORAGE["Storage"]
+    subgraph Platform["Platform (shared nexolaboral-stage)"]
+        PG[("platform-postgres")]
+        AUTH["platform-oidc<br/>(OpenIddict in platform-api)"]
+        STORAGE[("convenciones_documents_data<br/>private volume")]
     end
 
     SPA -->|"HTTPS /api/v1"| API
     WEB -.->|"serves static bundle"| SPA
     API -->|"EF Core / Npgsql"| PG
     API -->|"JWT validation (JWKS)"| AUTH
-    API -->|"signed upload/download URLs"| STORAGE
-    SPA -->|"sign in / refresh"| AUTH
+    API -->|"document bytes"| STORAGE
+    SPA -->|"Authorization Code + PKCE"| AUTH
 ```
 
-The API is the only component that talks to the database. The SPA talks to Supabase **only** for
-authentication (issuing and refreshing tokens) and for Storage URLs the API hands it; it never
-queries PostgreSQL directly. Rationale in [security-model.md](security-model.md) §4.
+The API is the only component that talks to the database. The SPA talks to the platform OIDC
+provider **only** for authentication (Authorization Code + PKCE and refresh); it never talks to
+`platform-postgres` or the document volume directly. Document bytes are served through the API.
+Rationale in [security-model.md](security-model.md) §4.
 
 ---
 
 ## 3. Modules
 
-Six **business modules** and three **platform modules**. A module is a vertical slice with its own
-domain model, use cases, persistence mapping and API endpoints.
+The original MVP map below (six business modules and three platform modules). The implementation now
+also includes the Administration, Clauses and AI modules and the shared `Convenciones.Database`
+utility; the enforced project graph is in `tests/Convenciones.ArchitectureTests` and §3.4.
 
 ### 3.1 Business modules
 
@@ -79,8 +83,8 @@ domain model, use cases, persistence mapping and API endpoints.
 
 | Module | Owns |
 |---|---|
-| **Identity** | `UserAccount`, `UserProfile`, `Role`, `Capability`, `RoleCapability`; integration with Supabase Auth |
-| **Documents** | `Document` metadata, Supabase Storage integration, upload validation |
+| **Identity** | `UserAccount`, `UserProfile`, `Role`, `Capability`, `RoleCapability`; local authorization mirror of the platform OIDC subject |
+| **Documents** | `Document` metadata, private local volume (`convenciones_documents_data`), upload validation |
 | **Audit** | `AuditEntry`, the interceptors that populate audit columns and write state-change entries |
 
 ### 3.3 Why Comparison and Publishing are modules rather than queries inside Agreements
@@ -115,6 +119,7 @@ graph LR
         Identity
         Documents
         Audit
+        Database["Convenciones.Database<br/>shared TLS parser"]
     end
 
     Agreements -.-> Audit
@@ -137,6 +142,8 @@ permitted graph. The "read-only" clauses (2 and 3) are review rules: no test can
 reference writes; that is checked in review of the query interfaces themselves.
 
 1. A module may reference `SharedKernel`, `Identity` (for the current user), `Documents` and `Audit`.
+   The composition hosts additionally reference `Convenciones.Database`, a leaf project with the one
+   `DatabaseSslMode` parser shared by API, worker and migrator.
 2. `Comparison` may reference `Agreements` and `LegalLibrary` **read-only via their public query
    interfaces** — it may not write their data.
 3. `Publishing` may reference `Agreements` read-only, same rule.
@@ -170,7 +177,7 @@ graph TB
 ```
 
 The critical compile-time guarantee is **Domain references no framework type** — no EF Core
-attribute, no `DbContext`, no ASP.NET Core type, no Supabase SDK. The current layout has no `.Domain`
+attribute, no `DbContext`, no ASP.NET Core type, no identity-provider SDK. The current layout has no `.Domain`
 project to enforce it on: each module is one project (A-06), so the boundary that the build actually
 guarantees is the module graph in §3.4, enforced by `tests/Convenciones.ArchitectureTests`. The
 per-layer rule becomes enforceable when a module is split into Domain and Infrastructure projects.
@@ -260,8 +267,10 @@ Mitigation and a revisit trigger:
    and the public portal are projected directly with `AsNoTracking()` into DTOs.
 3. **No lazy loading.** It hides N+1 problems, and the legacy system's N+1 patterns are a documented
    defect to avoid.
-4. **Migrations are EF Core migrations, committed to Git**, one history, applied to Supabase only
-   with explicit approval (Art. VI.4). Local and test databases are created from migrations.
+4. **Migrations are SQL files under `supabase/migrations`, committed to Git**, one history, applied by
+   `Convenciones.Migrator`. The deployment workflow applies them to `platform-postgres` after manual
+   approval; CI and local tests run the same migrations against disposable PostgreSQL. The directory
+   name is historical, not a Supabase dependency.
 5. **PostgreSQL types are used honestly** — `date`, `timestamptz`, `boolean`, enums as constrained
    `varchar` + `CHECK` or native `enum` (see [domain-model.md](domain-model.md) §2.6), `numeric` for
    money, `text` for bodies, `jsonb` only where a schema genuinely does not exist yet.
@@ -303,7 +312,7 @@ on both sides. **[A-08]** Confirm the mirroring convention.
 | Server state | TanStack Query | Explicit cache, retries, loading/error states per query. Justified: every screen is server-state driven; hand-rolled fetch effects would be reimplemented here anyway |
 | Forms | React Hook Form + Zod | Clause and agreement forms are large and need field-level errors; Zod schemas can be shared with the API contract tests |
 | Client state | React context only | There is almost no client-only state beyond the session; a store library is not justified |
-| Auth | Supabase JS client, token held in memory + refresh | See [security-model.md](security-model.md) §3 |
+| Auth | Platform OIDC Authorization Code + PKCE; tokens held in memory, PKCE transaction in sessionStorage, ID-token nonce validated | See [security-model.md](security-model.md) §3 and `src/lib/auth.ts` |
 
 **[A-09]** TanStack Query and React Hook Form are the only two frontend dependencies beyond the
 mandated set. If you want the absolute minimum, both are replaceable with hand-rolled code at a
@@ -318,29 +327,23 @@ Detail and acceptance criteria in [mvp-scope.md](mvp-scope.md); screen-by-screen
 
 ## 7. Asynchronous processing
 
-**The MVP has no background jobs, no queue, and no message broker.** This is a decision, not an
-omission, and follows from the requirements:
+The original MVP had no background jobs. The AI increment added the asynchronous clause pipeline:
 
-| Candidate async work | Why it is not needed in the MVP |
-|---|---|
-| PDF text extraction | **Synchronous in the request (T5).** The text layer of a ≤ 20 MiB PDF is extracted in-process; the endpoint returns `200` with the final state rather than `202` plus a poll |
-| Clause parsing/classification (FUT-01) | Deferred; MVP clause entry is manual |
-| Comparison document export | Browser print in MVP (R2-04) |
-| Notifications | No requirement exists |
-| Bulk import | Not in MVP (R2-07) |
+- **Synchronous text extraction remains.** `POST /documents/{id}/extract` still returns `200` with the
+  final extraction state.
+- **Clause processing is asynchronous.** `POST /documents/{id}/process` returns `202` and writes a
+  run to the PostgreSQL-backed queue; the `Convenciones.Worker` container claims it with
+  `FOR UPDATE SKIP LOCKED`, calls Azure Document Intelligence and the Azure AI Foundry deployment, and
+  stores clauses, attempts, usage and cost. The SPA polls the processing run.
+- **No broker is introduced.** PostgreSQL is the queue; the worker is another container from the same
+  API image. Worker activation is disabled by default (`Worker__Enabled=false`) and is controlled by
+  the bounded staging window and the platform `convenciones.worker.process` entitlement gate.
 
-Everything in W1 and W2 completes within one HTTP request. Adding a broker now would be the exact
-"unnecessary complexity" the constitution forbids (Art. IV.5).
-
-**The seam for later**, recorded so it is not designed twice: document extraction (FUT-01, including
-OCR and AI classification) is the first genuinely asynchronous workload. The designed path is
-`Document` uploaded → `POST /documents/{id}/extract` returns `202 Accepted` with an extraction id →
-the SPA polls `GET /documents/{id}/extraction`. **T5 deliberately does not use that shape yet:** the
-text extraction it ships runs synchronously and answers `200 OK` with the final state, because returning
-`202` for work already finished would misreport the document (see
-[task-05 §2](../tasks/task-05-document-processing.md#2-architecture-decision-synchronous-extraction-200-ok)
-and ADR-018). The state model and the status endpoint are in place, so moving to `202` later changes the
-trigger's response, not the data model. **[A-10]**
+The queue, retry/fencing, quotas, budget enforcement and provider failure model are detailed in
+[AI-CLAUSE-EXTRACTION-AND-CLASSIFICATION.md](AI-CLAUSE-EXTRACTION-AND-CLASSIFICATION.md),
+[AZURE-AI-CLAUSE-EXTRACTION-AND-CLASSIFICATION.md](AZURE-AI-CLAUSE-EXTRACTION-AND-CLASSIFICATION.md)
+and their ADRs. Their historical Supabase references are superseded by the current deployment state
+in this document and [deployment.md](../operations/deployment.md).
 
 ---
 
@@ -394,7 +397,7 @@ problems the product does not have.
 | Tracing / metrics | OpenTelemetry via `ServiceDefaults`; Aspire dashboard in development |
 | Logging | Structured (`ILogger`), correlation id propagated from the SPA; **no** secrets or personal data in logs |
 | Health checks | `/health/live`, `/health/ready` — readiness includes a database round-trip |
-| Configuration | `appsettings.json` for non-secrets; **secrets only** from user-secrets locally and environment/Supabase config in deployed environments (Art. VI.3) |
+| Configuration | `appsettings.json` for non-secrets; **secrets only** from user-secrets locally and the deployment environment/platform secret manager (Art. VI.3) |
 | Failure behaviour | Fail fast at startup if the database or required configuration is missing — never start degraded and serve errors |
 
 ## 10. Testing
@@ -405,38 +408,35 @@ problems the product does not have.
 | Integration | xUnit + `WebApplicationFactory` + **Testcontainers PostgreSQL** | Every endpoint, every authorization rule, every validation path. Real database, real migrations |
 | Architecture | xUnit (`Convenciones.ArchitectureTests`) | Permitted project references (§3.4), module → host direction, acyclic graph, namespace ownership |
 | Frontend unit | Vitest + Testing Library | Form validation, comparison column rendering |
-| End-to-end | Playwright | The W1 spine, one test per acceptance criterion in `mvp-scope.md` |
+| Staging smoke | Operator smoke scripts and the release gate | The W1 spine against the deployed platform (not a substitute for integration tests) |
 
 **No mocking of the database.** Art. VII.2 requires integration tests against real PostgreSQL; SQLite
 in-memory would not exercise enums, `timestamptz`, or `numeric`.
 
 ## 11. CI and deployment
 
-```mermaid
-flowchart LR
-    PR["Pull request"] --> B["build .NET<br/>+ React"]
-    B --> U["unit + architecture tests"]
-    U --> I["integration tests<br/>(Testcontainers)"]
-    I --> E["Playwright E2E"]
-    E --> R{"all green?"}
-    R -->|no| X["blocked"]
-    R -->|yes| M["ready for review"]
-    M --> H["manual approval"]
-    H --> D["deploy"]
-```
-
-- **GitHub Actions**: one workflow, jobs for build, tests, E2E. A red pipeline blocks merge (Art.
-  VII.3).
-- **Migrations**: generated locally, reviewed in the PR, applied to Supabase **only with explicit
-  approval** (Art. VI.4). CI runs migrations against a throwaway Testcontainers database, never
-  against Supabase.
-- **Deployment target [A-11]**: not decided here. The MVP needs only the API (container) and the
-  static SPA; both are candidates for any container host. Naming a host now would be inventing a
-  requirement.
+- **CI:** `.github/workflows/convenciones-ci.yml` builds and tests the .NET solution with warnings as
+  errors, runs the integration suite on Testcontainers PostgreSQL, applies migrations to a fresh
+  PostgreSQL 17 service, typechecks/tests/builds the web bundle, scans for secrets and validates the
+  deployment worker guard. A red pipeline blocks merge (Art. VII.3); there is no Playwright job.
+- **Migrations:** SQL files under `supabase/migrations`, reviewed in the PR, applied by
+  `Convenciones.Migrator` to `platform-postgres` during the gated deployment. CI never touches
+  staging.
+- **Platform deployment:** `.github/workflows/platform-deploy.yml` is dispatched manually on `main`; it
+  owns `platform-postgres`, the platform OIDC provider (`platform-api`) and the shared edge.
+- **Convenciones deployment:** `.github/workflows/convenciones-deploy.yml` is dispatched manually on
+  `main`; it builds/pushes images, applies migrations to `platform-postgres`, and deploys the API,
+  worker and web to `/opt/convenciones` behind the platform edge.
+- **Backup:** `.github/workflows/convenciones-backup.yml` covers the Convenciones database and the
+  unified `convenciones_documents_data` volume in one verified set; its schedule remains disabled
+  until `BACKUP_ENABLED=true`.
+- **Deployment target:** the shared `nexolaboral-stage` droplet; the full topology and rollback are in
+  [deployment.md](../operations/deployment.md).
 
 ## 12. Open architecture decisions requiring approval
 
 Collected with rationale in [decisions.md](decisions.md#decisions-requiring-approval). The ones in
 this document: **A-05** module split · **A-06** two projects per module · **A-07** single DbContext
 and schema · **A-08** frontend feature mirroring · **A-09** two extra frontend dependencies ·
-**A-10** extraction seam as a stored state · **A-11** deployment target.
+**A-10** extraction seam as a stored state. **A-11** is decided and documented in
+[deployment.md](../operations/deployment.md).

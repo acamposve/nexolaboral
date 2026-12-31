@@ -107,7 +107,7 @@ time-bounded workflow (§5); do not edit the main `.env` to enable the worker.
 2. Confirm the platform users named by `STAGING_OIDC_USER_A_*` and `STAGING_OIDC_USER_B_*` exist.
    Provision them with `POST /v1/admin/users` (operator token with `platform.admin`) or with the
    Convenciones invitation endpoint, and capture their `sub` values before the exercise.
-3. Confirm the Convenciones stack has the `documents_data` volume mounted at
+3. Confirm the Convenciones stack has the `convenciones_documents_data` volume mounted at
    `/var/lib/convenciones/documents` in both API and worker. The directory is private to the
    containers; the browser never receives a storage key that it can fetch directly.
 

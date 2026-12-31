@@ -1,5 +1,10 @@
 # HTTPS staging — implementation and verification results
 
+**Historical (pre-A5):** this record describes the previous `138-197-15-40.sslip.io` deployment with
+its own Caddy and Supabase storage. The current deployment is
+`https://209-38-70-87.sslip.io/convenciones/` behind the shared platform edge; see
+[deployment.md](deployment.md).
+
 **Date:** 2026-11-01 · **Host:** `138-197-15-40.sslip.io` · **Status:** implemented and verified;
 worker remains disabled.
 

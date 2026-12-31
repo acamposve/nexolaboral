@@ -1,5 +1,9 @@
 # Release smoke gate — what must work before a deploy is accepted
 
+**Historical run note (A5, 2026-12-31):** the execution record below is from the pre-A5 staging host.
+The gate itself remains current; the deployed target is now
+`https://209-38-70-87.sslip.io/convenciones/` behind the shared platform edge.
+
 **Status:** implemented and **executed on staging on 2026-11-22** (run
 [45043883108](https://github.com/acamposve/convencion-aspire-ai/actions/runs/45043883108), commit
 `a258a59`): all nine flows passed, the teardown left the tenant empty and the worker stayed disabled.

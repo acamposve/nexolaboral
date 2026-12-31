@@ -1,8 +1,9 @@
 # Deployment — staging on the shared platform edge and PostgreSQL
 
-**Status:** the previous staging deployment ran at `https://138-197-15-40.sslip.io`; this branch migrates
-identity to the platform OIDC provider, documents to a local volume and the public edge to the shared
-platform stack. Deployment remains manual and gated.
+**Status:** deployed on the shared `nexolaboral-stage` droplet at
+`https://209-38-70-87.sslip.io/convenciones/`. The platform (`platform/`) is deployed by
+`.github/workflows/platform-deploy.yml`; Convenciones is deployed by
+`.github/workflows/convenciones-deploy.yml`. Both deployments are manual and gated.
 **Environment:** exactly one, `staging`. Continuous integration is separate and never deploys.
 **Public address:** `${CONVENCIONES_PUBLIC_BASE_URL}` — the shared platform edge terminates TLS and
 reaches `web:80` over `nexolaboral-stage_platform-edge`; no Convenciones Caddy is started.
@@ -36,7 +37,7 @@ before claiming and fails closed when the platform or kill switch denies. See
                 │ platform PostgreSQL + OIDC   │
                 │ provider (platform-edge)     │
                 └──────────────────────────────┘
-                       │ documents_data volume
+                       │ convenciones_documents_data volume
                 ┌──────▼───────────────────────┐
                 │ api + worker local storage   │
                 └──────────────────────────────┘
@@ -48,11 +49,12 @@ before claiming and fails closed when the platform or kill switch denies. See
 | TLS termination | Shared platform edge in front of nginx; no Convenciones Caddy |
 | Reverse proxy | nginx, inside the `web` image (`deploy/nginx.conf`) |
 | API | `Dockerfile` image (API + migrator), non-root (`uid 1654`), read-only root filesystem |
-| Database | PostgreSQL on the platform cluster or a dedicated container, reached over the platform network |
-| Auth | Platform OIDC; the API validates JWTs through the platform discovery document/JWKS, and the SPA uses Authorization Code + PKCE |
-| Storage | Local private volume `documents_data`, mounted in both API and worker |
+| Database | `platform-postgres` (the platform PostgreSQL 18 container), database `convenciones`, reached over the platform network |
+| Auth | Platform OIDC (`platform-oidc`, the provider served by `platform-api` with ASP.NET Core Identity + OpenIddict); the API validates JWTs through the platform discovery document/JWKS, and the SPA uses Authorization Code + PKCE |
+| Storage | Local private volume `convenciones_documents_data`, mounted in both API and worker |
 | Images | GHCR, tagged with the commit SHA, pulled by the droplet |
 | Migrations | `Convenciones.Migrator` inside the API image, run as a one-shot service before `up` |
+| Platform boundary | `platform-postgres` and the platform OIDC provider are owned by the platform deployment (`platform-deploy.yml`) |
 
 The API is addressed through `/api` inside the web container; `Api__PathBase=/api` makes the API strip
 the prefix, so no route changed and the SPA keeps `/documents`, `/agreements`, … as its own client-side
@@ -72,6 +74,20 @@ redirect URI registered in the platform OIDC client.
 The SPA is built with `VITE_BASE_PATH=/convenciones/` and `VITE_API_BASE_URL=/convenciones/api`; its
 router basename is `/convenciones`. The build-time settings are supplied by the deploy workflow, not
 by `.env`.
+
+### 1.2 Two deployment workflows on one host
+
+- **Platform:** `.github/workflows/platform-deploy.yml` is dispatched manually with `confirm=deploy` on
+  `main`. It syncs `platform/` to `/opt/nexolaboral`, applies the platform migrations to
+  `platform-postgres`, rebuilds `platform-api`, `platform-dashboard` and `platform-edge`, and verifies
+  the public discovery, JWKS, health and version endpoints. The platform source owns the OIDC provider
+  (`platform-oidc`) and the shared `platform-postgres` container.
+- **Convenciones:** `.github/workflows/convenciones-deploy.yml` is dispatched manually with
+  `confirm=deploy` on `main`. It builds the API/web images, runs `Convenciones.Migrator` against
+  `platform-postgres`, updates `/opt/convenciones`, and verifies `/api/health/ready`.
+- Both workflows share the `deploy-staging` concurrency lock and the `staging` environment. A platform
+  contract change (for example a new `/v1/admin/users` field) must be deployed first; then the
+  Convenciones deployment can consume it.
 
 ## 2. Configuration
 
@@ -96,10 +112,10 @@ Everything is injected at deploy time; nothing is baked into an image and nothin
 | `CONVENCIONES_PUBLIC_BASE_URL` | Public base where the platform edge routes to `web:80`, for example `https://209-38-70-87.sslip.io/convenciones` (no trailing slash) |
 | `CONVENCIONES_OIDC_CLIENT_ID` | Public SPA client id registered in the platform OIDC provider |
 | `CONVENCIONES_OIDC_REDIRECT_URI` | Exact registered redirect URI, `{public-base}/auth/callback` |
-| `CONVENCIONES_DB_HOST` | Database host (`platform-postgres` or a dedicated container) |
+| `CONVENCIONES_DB_HOST` | `platform-postgres` |
 | `CONVENCIONES_DB_PORT` | `5432` |
-| `CONVENCIONES_DB_NAME` | Convenciones database name |
-| `CONVENCIONES_DB_USER` | Convenciones role |
+| `CONVENCIONES_DB_NAME` | `convenciones` |
+| `CONVENCIONES_DB_USER` | `convenciones_app` |
 | `CONVENCIONES_DB_SSLMODE` | `disable` on the internal platform network; `require` over an untrusted network |
 | `CONVENCIONES_DB_CONTAINER` | Optional container name used by the staging scripts to run `psql` through SSH; omit for a directly reachable database |
 | `STAGING_OIDC_USER_A_EMAIL`, `STAGING_OIDC_USER_A_SUB`, `STAGING_OIDC_USER_B_EMAIL`, `STAGING_OIDC_USER_B_SUB` | Pre-provisioned platform users used by the staging exercise |
@@ -121,15 +137,21 @@ is exact; do not drop the slash.
 
 ## 3. Deployment flow (`.github/workflows/convenciones-deploy.yml`)
 
+The platform deployment (`platform-deploy.yml`) is separate and must run first when the platform
+database, OIDC provider, edge or admin API contract changes. It uses the same manual dispatch and
+rollback model in the platform repository documentation. The steps below are the Convenciones side.
+
 1. Dispatched manually (`workflow_dispatch` with `confirm=deploy`) after the PR is merged and its CI is
    green. A merge to `main` never deploys by itself.
 2. Builds and pushes the API image and the web image to GHCR, tagged with the commit SHA.
 3. Writes `.env` from the environment's secrets and variables, including the optional
-   `Platform__Entitlements__*` keys when configured for F1.
+   `Platform__Entitlements__*` keys for F1 and `Platform__IdentityAdmin__*` for invitations when
+   configured.
 4. Copies `.env` (mode 600) and `docker-compose.yml` to `/opt/convenciones` on the droplet, keeping the
    previous `.env` for rollback.
 5. Logs the droplet into GHCR with the job's short-lived token.
-6. Runs the migrator (`docker compose run --rm --no-deps migrator`), then `docker compose up -d`.
+6. Runs the migrator (`docker compose run --rm --no-deps migrator`) against `platform-postgres`, then
+   `docker compose up -d`.
 7. Waits for `${CONVENCIONES_PUBLIC_BASE_URL}/api/health/ready` over the public HTTPS address.
 8. On any failure, restores the previous `.env` and brings the previous images back up.
 
@@ -153,15 +175,16 @@ answered `42501 permission denied to set role "app_api"`.
 
 ## 4. First run on a fresh environment
 
-1. **Document volume.** Compose creates `documents_data` and mounts it at
+1. **Document volume.** Compose creates `convenciones_documents_data` and mounts it at
    `/var/lib/convenciones/documents` in the API and worker. There is no bucket to create.
 2. **Platform user.** Provision the person in the platform OIDC provider with the platform admin API
    (`POST /v1/admin/users`, operator token with `platform.admin`) or through the invitation endpoint below,
    and capture the assigned `sub` and email. A new identity receives a temporary initial password that is
    returned once to the administrator.
-3. **Local account.** Create the Convenciones account with that `sub` as its id, either through an
-   existing administrator (`/admin/users`) or a one-time SQL insert for the first administrator. The
-   account, profile and role live in `platform.*`; no password is stored in Convenciones.
+3. **Local account.** Create the Convenciones account with that `sub` as its id, either through the
+   one-time `POST /auth/bootstrap` for the first SuperAdmin, an existing administrator
+   (`/admin/users`), or the invitation endpoint. The account, profile and role live in `platform.*`;
+   no password is stored in Convenciones.
 4. **Sign in** at `${CONVENCIONES_PUBLIC_BASE_URL}/login`. The SPA redirects to the platform provider and
    returns to `${CONVENCIONES_PUBLIC_BASE_URL}/auth/callback`; `${CONVENCIONES_PUBLIC_BASE_URL}/api/me`
    then resolves the local profile and capabilities.
@@ -201,7 +224,7 @@ successful creation. The platform login page owns password changes and recovery.
 | Web served | `curl -I ${CONVENCIONES_PUBLIC_BASE_URL}/` returns 200 with `text/html` |
 | TLS | The shared platform edge holds the certificate and redirects HTTP to HTTPS |
 | Auth works | Sign in through the SPA; `GET ${CONVENCIONES_PUBLIC_BASE_URL}/api/me` returns the profile |
-| Uploads work | Upload a PDF; the API and worker share the `documents_data` volume |
+| Uploads work | Upload a PDF; the API and worker share the `convenciones_documents_data` volume |
 | Tenant isolation | Company A user cannot read company B documents or agreements |
 | No secrets in the bundle | `pnpm build` fails on a server-only credential marker; verified again in CI |
 | No secrets in logs | The workflow never echoes secret values; `docker compose config` is not printed |
@@ -225,70 +248,35 @@ ssh <user>@<ip>
 cd /opt/convenciones
 cp .env.previous .env        # the previous commit's images
 docker compose up -d --remove-orphans
-curl -fsS http://127.0.0.1/health/ready
+curl -fsS "${CONVENCIONES_PUBLIC_BASE_URL}/api/health/ready"
 ```
 
 The previous images stay on the droplet until `docker image prune`. Migrations are forward-only; a
 rollback restores the binary, not the schema, so a schema-changing release needs its own reverse
 migration (none in this MVP).
 
-## 6.1 Verified on 2026-10-31 (HTTP)
-
-| Check | Result |
-|---|---|
-| `/health/ready` over the public IP | 200 |
-| SPA | 200, `<title>Convenciones</title>` |
-| Sign-in (real user) | works; `/api/me` 200 with capabilities |
-| Upload + extraction | 27,020-byte PDF stored in `documents`, extraction `Completed`, 470 characters |
-| Cross-tenant read | **404** on another company's document and text; own list empty |
-| Migration history | 20 applied and recorded |
-| Firewall | 22 and 80 open; 8080 and 5432 closed |
-| Reboot | containers healthy ~50 s after `systemctl reboot` |
-| Bundle | no `service_role`, no `sb_secret_` token, no database URL |
-
-**First-run gap:** there is no company-creation screen yet. On staging, the first company
-(`Empresa Demo`) and the SuperAdmin's membership were inserted directly in the database as a
-documented step: an `app.company` row plus `platform.user_profile.company_id`. A UI for this belongs
-to a later increment; until then, a new environment needs the same one-time SQL.
-
-## 6.2 HTTPS and worker-off verification (2026-11-01)
-
-Source: [https-staging-results.md](https-staging-results.md) — deploy run `41325213422`, smoke run
-`41325470122`.
-
-| Check | Result |
-|---|---|
-| DNS | `A 138-197-15-40.sslip.io → 138.197.15.40` |
-| Ports | 80 and 443 open; Caddy terminates TLS; HTTP answers `308` |
-| Certificate | `CN=138-197-15-40.sslip.io`, issuer Let's Encrypt, expires 2027-01-30 |
-| `/health/ready` over HTTPS | `Healthy` |
-| Worker | `Worker__Enabled=false`; the container stays healthy while disabled |
-| Dotfiles | `https://…/.env` returns **403** |
-| Config names | present in the API container (values never printed) |
-| Secrets | none printed in logs or responses |
-
-This verification did **not** process a document, create the two staging tenants or enable the worker.
-Scoped worker windows were used later for the synthetic F-06.5 baseline (7 documents, 23 pages,
-$0.041, worker disabled after each run); the two-tenant isolation check and the kill-switch drill
-remain open — see [pending owner sign-offs](owner-signoffs.md).
-
 ## 7. Known limitations
 
 1. **Shared platform edge.** The Convenciones hostname/path and its certificate are owned by the
    platform edge, not by this stack. Route `web:80` on `nexolaboral-stage_platform-edge`; changing the
    public hostname is a platform-edge decision, not a code change.
-2. **Platform database lifecycle.** Backups, upgrades and pausing are owned by the platform database
-   (or the dedicated PostgreSQL container); Convenciones owns no identity or storage project.
+2. **Platform database lifecycle.** Backups, upgrades and pausing of `platform-postgres` are owned by
+   the platform deployment; Convenciones owns no identity or storage provider. The Convenciones
+   unified backup workflow covers its own database and `convenciones_documents_data` volume.
 3. **Single droplet.** No redundancy; a reboot takes the service down for seconds. Document bytes live
-   on the `documents_data` volume. The production backup workflow includes the volume via
-   `BACKUP_STORAGE_ROOT`; its runner must have the volume mounted there or the job fails closed.
+   on the `convenciones_documents_data` volume. The unified `.github/workflows/convenciones-backup.yml`
+   includes the database and the volume via `BACKUP_STORAGE_ROOT`; its runner must have the volume
+   mounted there or the job fails closed. Its schedule remains disabled until `BACKUP_ENABLED=true`.
 4. **Tenant isolation is enforced by RLS** through `SET ROLE app_api`, not by a separate database user
-   per tenant. The connection user is `postgres` (member of `app_api` and `anon`), and every request
+   per tenant. The connection user is `convenciones_app` (member of `app_api` and `anon`), and every request
    switches role; a code path that opened a connection without the interceptor would bypass RLS.
 5. **A loopback port exists for the operator probe.** The `api` service publishes `127.0.0.1:8081:8080` so
    the scheduled probe can read `/health/ops`; the public edge answers `404` for that path
    ([monitoring.md](monitoring.md)). Anything running on the droplet can read it, and a compose edit that
    drops the `127.0.0.1:` prefix would publish diagnostics — the probe fails P1 if the bind changes.
+6. **First-run company setup.** There is no company-creation screen yet. A new environment needs the
+   documented one-time `app.company` row plus the SuperAdmin `platform.user_profile.company_id`; staging
+   already has the pilot company and its local SuperAdmin account.
 
 ## 8. Monthly cost
 

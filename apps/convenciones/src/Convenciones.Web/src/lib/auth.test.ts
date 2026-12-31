@@ -68,6 +68,21 @@ function authorizationState(navigate: (url: string) => void): string {
   return new URL(call![0]).searchParams.get('state')!;
 }
 
+function authorizationNonce(navigate: (url: string) => void): string {
+  const call = vi.mocked(navigate).mock.calls[0];
+  expect(call).toBeDefined();
+  return new URL(call![0]).searchParams.get('nonce')!;
+}
+
+function idTokenFor(nonce: string): string {
+  const encode = (value: unknown) => btoa(JSON.stringify(value))
+    .replace(/\+/g, '-')
+    .replace(/\//g, '_')
+    .replace(/=+$/, '');
+
+  return `${encode({ alg: 'none', typ: 'JWT' })}.${encode({ nonce })}.signature`;
+}
+
 describe('createAuthClient', () => {
   it('fails closed when the OIDC provider is not configured', async () => {
     const auth = createAuthClient(env({}));
@@ -119,16 +134,22 @@ describe('OidcAuthClient', () => {
     expect(authorize.searchParams.get('code_challenge_method')).toBe('S256');
     expect(authorize.searchParams.get('code_challenge')).toBeTruthy();
     expect(authorize.searchParams.get('state')).toBeTruthy();
+    expect(authorize.searchParams.get('nonce')).toBeTruthy();
     expect(authorize.searchParams.get('scope')).toContain('openid');
     expect(memory.values.size).toBe(1);
+    const stored = [...memory.values.values()][0];
+    expect(stored).toBeDefined();
+    const pending = JSON.parse(stored!) as { nonce: string };
+    expect(pending.nonce).toBe(authorize.searchParams.get('nonce'));
   });
 
   it('exchanges the code, loads userinfo and keeps tokens in memory', async () => {
+    let nonce = '';
     const fetchImpl = vi
       .fn()
-      .mockResolvedValueOnce(jsonResponse({
+      .mockImplementationOnce(async () => jsonResponse({
         ['access' + '_token']: 'access-1',
-        id_token: 'id-1',
+        id_token: idTokenFor(nonce),
         refresh_token: 'refresh-1',
         expires_in: 600,
       }))
@@ -143,6 +164,7 @@ describe('OidcAuthClient', () => {
 
     await auth.signIn();
     const state = authorizationState(navigate);
+    nonce = authorizationNonce(navigate);
     const consumed = await auth.completeAuthRedirect(
       `https://app.example.test/auth/callback?code=code-1&state=${state}`,
     );
@@ -203,10 +225,12 @@ describe('OidcAuthClient', () => {
   });
 
   it('refreshes an access token in memory when it expires', async () => {
+    let nonce = '';
     const fetchImpl = vi
       .fn()
-      .mockResolvedValueOnce(jsonResponse({
+      .mockImplementationOnce(async () => jsonResponse({
         ['access' + '_token']: 'access-1',
+        id_token: idTokenFor(nonce),
         refresh_token: 'refresh-1',
         expires_in: 0,
       }))
@@ -220,6 +244,7 @@ describe('OidcAuthClient', () => {
 
     await auth.signIn();
     const state = authorizationState(navigate);
+    nonce = authorizationNonce(navigate);
     await auth.completeAuthRedirect(
       `https://app.example.test/auth/callback?code=code-1&state=${state}`,
     );
@@ -232,11 +257,12 @@ describe('OidcAuthClient', () => {
   });
 
   it('logs out through the provider with the ID token hint and clears the session', async () => {
+    let nonce = '';
     const fetchImpl = vi
       .fn()
-      .mockResolvedValueOnce(jsonResponse({
+      .mockImplementationOnce(async () => jsonResponse({
         ['access' + '_token']: 'access-1',
-        id_token: 'id-1',
+        id_token: idTokenFor(nonce),
         refresh_token: 'refresh-1',
         expires_in: 600,
       }))
@@ -245,6 +271,8 @@ describe('OidcAuthClient', () => {
     const { auth } = clientWith(fetchImpl as unknown as typeof fetch, { navigate });
 
     await auth.signIn();
+    nonce = authorizationNonce(navigate);
+    const expectedIdToken = idTokenFor(nonce);
     await auth.completeAuthRedirect(
       `https://app.example.test/auth/callback?code=code-1&state=${authorizationState(navigate)}`,
     );
@@ -254,7 +282,7 @@ describe('OidcAuthClient', () => {
 
     const logout = new URL(vi.mocked(navigate).mock.calls[0]![0]);
     expect(logout.origin + logout.pathname).toBe('https://identity.example.test/connect/logout');
-    expect(logout.searchParams.get('id_token_hint')).toBe('id-1');
+    expect(logout.searchParams.get('id_token_hint')).toBe(expectedIdToken);
     expect(logout.searchParams.get('post_logout_redirect_uri')).toBe(
       'https://app.example.test/login',
     );
@@ -262,11 +290,12 @@ describe('OidcAuthClient', () => {
   });
 
   it('keeps the authorize and logout URIs under the configured base path', async () => {
+    let nonce = '';
     const fetchImpl = vi
       .fn()
-      .mockResolvedValueOnce(jsonResponse({
+      .mockImplementationOnce(async () => jsonResponse({
         ['access' + '_token']: 'access-1',
-        id_token: 'id-1',
+        id_token: idTokenFor(nonce),
         refresh_token: 'refresh-1',
         expires_in: 600,
       }))
@@ -278,6 +307,7 @@ describe('OidcAuthClient', () => {
     });
 
     await auth.signIn();
+    nonce = authorizationNonce(navigate);
     const authorize = new URL(vi.mocked(navigate).mock.calls[0]![0]);
     expect(authorize.searchParams.get('redirect_uri')).toBe(
       'https://app.example.test/convenciones/auth/callback',
@@ -293,6 +323,28 @@ describe('OidcAuthClient', () => {
     expect(logout.searchParams.get('post_logout_redirect_uri')).toBe(
       'https://app.example.test/convenciones/login',
     );
+  });
+
+  it('rejects a callback whose ID token nonce does not match the pending transaction', async () => {
+    const fetchImpl = vi
+      .fn()
+      .mockResolvedValueOnce(jsonResponse({
+        ['access' + '_token']: 'access-1',
+        id_token: idTokenFor('a-different-nonce'),
+        expires_in: 600,
+      }));
+    const { auth, memory, navigate } = clientWith(fetchImpl as unknown as typeof fetch);
+
+    await auth.signIn();
+    const state = authorizationState(navigate);
+
+    await expect(
+      auth.completeAuthRedirect(
+        `https://app.example.test/auth/callback?code=code-1&state=${state}`,
+      ),
+    ).rejects.toMatchObject({ code: 'auth_nonce_mismatch' });
+    expect(await auth.getAccessToken()).toBeNull();
+    expect(memory.values.size).toBe(0);
   });
 
   it('accepts a development token without writing it to storage', async () => {

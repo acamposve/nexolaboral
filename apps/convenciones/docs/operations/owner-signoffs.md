@@ -4,7 +4,7 @@
 where the next step is a choice, not an implementation. Each needs an explicit Product Owner decision
 before the system may be treated as releasable. None can be satisfied by code that guesses the answer.
 
-*Status as of 2026-11-29.*
+*Status as of 2026-12-31.*
 
 ## 1. Release and acceptance sign-offs
 
@@ -20,22 +20,20 @@ before the system may be treated as releasable. None can be satisfied by code th
 policy stands exactly as signed: **30 daily copies + 12 monthly**, external S3-compatible destination, `age`
 encryption before the artifact leaves the runner, **RTO target 1 hour**, **RPO up to 24 h** and no PITR
 (revisited only if an SLA demands a shorter RPO). T19 AC1 closes on the measured local baseline (35.74 s,
-[restore drill](restore-drill.md)), and a drill against a Supabase target remains a condition for any release
-note that quotes a recovery time.
+[restore drill](restore-drill.md)), and a drill against the current `platform-postgres` target remains a
+condition for any release note that quotes a recovery time.
 
 What changed is **when** it is automated. The trigger for turning the daily schedule on and building Phases
 2–5 is **the first real contract with client data in production** — not a date, and not the mere existence of
 the workflow. Until that day the interim cover is:
 
-- **Supabase native daily backups.** They require the project to be on the **Pro plan**, which must be
-  confirmed in the dashboard **before go-live**: on Free there are none. On Pro they keep **7 days**, they are
-  physical and **not downloadable**, they are deleted with the project, and they **do not include Storage
-  objects**. That is why they are interim cover and not the policy.
-- **A monthly encrypted export** to the external bucket, run by `workflow_dispatch` or by hand with the
-  Phase 1 pipeline already proven in CI.
+- **The unified database + `convenciones_documents_data` backup workflow** is implemented but ships disabled
+  by default (`BACKUP_ENABLED`); until it is scheduled, an operator runs it by `workflow_dispatch` or by
+  hand with the Phase 1 pipeline already proven in CI. Provider-native backups for `platform-postgres` are
+  not assumed or verified.
 
-Recorded so it is not re-litigated: native alone cannot satisfy 30 + 12 monthly or an off-provider copy, and
-it leaves the document objects — the asset that matters — unprotected in every plan.
+Recorded so it is not re-litigated: a database-only backup cannot satisfy 30 + 12 monthly or an
+off-provider copy, and it leaves the document objects — the asset that matters — unprotected.
 
 ## 2. Policy decisions
 
@@ -50,13 +48,13 @@ it leaves the document objects — the asset that matters — unprotected in eve
 
 | Decision | Outcome |
 |---|---|
-| Staging host and address | DigitalOcean droplet at `https://138-197-15-40.sslip.io` — Caddy terminates TLS, port 80 redirects |
+| Staging host and address | DigitalOcean droplet `nexolaboral-stage`; public app at `https://209-38-70-87.sslip.io/convenciones/` — shared `platform-edge` terminates TLS, `platform-deploy.yml` owns the platform stack |
 | Worker default | `Worker__Enabled=false`; enabled only in scoped, allowlisted windows with a deadline and a watchdog |
-| Supabase | provisioned — Auth, PostgreSQL (session pooler) and a private Storage bucket |
+| Platform stack | provisioned — `platform-postgres`, `platform-oidc` (in `platform-api`), shared `platform-edge`, and private `convenciones_documents_data` volume |
 | Legacy credentials | infrastructure decommissioned; rotation not applicable |
 | **Credential rotation schedule** (item 8, decided 2026-11-29) | The [runbook §7](runbook.md#7-credential-rotation-schedule) baseline is ratified as proposed: **90 days and on any personnel change**, new credential before old, and a rotation is complete only when its verification column passed. Rotations and their evidence are recorded in a private operations log **outside this repository**. **Nothing has been rotated** — the decision schedules the rotations, it does not perform them |
 | **Host trust boundary in staging** (decided 2026-11-29, closes #89) | Accepted **explicitly** rather than hardened: the `deploy` account owns `/opt/convenciones`, `.env`, the compose file and `/home/deploy/.ssh/authorized_keys` (verified 2026-11-29), so the account that deploys owns what it deploys. Grounds: one operator and no other interactive user on the host; the deploy key is a GitHub secret rotated every 90 days or on personnel change; the host holds no client data; and there is no production to reach. **Precondition to revisit: before the first real contract lands in production.** The evidence and the limits of what monitoring covers are in [runbook §11](runbook.md#11-host-trust-boundary-and-the-risk-accepted-on-it) |
-| **Backup policy** (item 3, decided 2026-11-29, **re-sequenced** same day) | Target unchanged: **30 daily + 12 monthly**, external S3-compatible destination, `age`-encrypted, **RTO 1 h target**, **RPO up to 24 h**, no PITR. The daily schedule and Phases 2–5 start at **the first real contract with client data in production**. Until then: Supabase native daily (**Pro plan required — confirm before go-live**; 7 days, no Storage, not downloadable) plus a **monthly encrypted export** to the bucket by dispatch or by hand with the Phase 1 pipeline |
+| **Backup policy** (item 3, decided 2026-11-29, **re-sequenced** same day) | Target unchanged: **30 daily + 12 monthly**, external S3-compatible destination, `age`-encrypted, **RTO 1 h target**, **RPO up to 24 h**, no PITR. The daily schedule and Phases 2–5 start at **the first real contract with client data in production**. Until then the unified database + `convenciones_documents_data` workflow is implemented but disabled by default; an operator runs it by dispatch or by hand. Provider-native backups for `platform-postgres` are not assumed |
 
 ## 4. Recording a decision
 

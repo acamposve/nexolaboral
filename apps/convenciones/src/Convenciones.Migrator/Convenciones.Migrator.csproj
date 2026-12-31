@@ -9,4 +9,8 @@
     <PackageReference Include="Npgsql" />
   </ItemGroup>
 
+  <ItemGroup>
+    <ProjectReference Include="..\Convenciones.Database\Convenciones.Database.csproj" />
+  </ItemGroup>
+
 </Project>

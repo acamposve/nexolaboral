@@ -1,4 +1,5 @@
 using System.Globalization;
+using Convenciones.Database;
 using Convenciones.Worker.Financial;
 using Convenciones.Worker.Platform;
 using Microsoft.Extensions.Configuration;
