@@ -1,0 +1,165 @@
+name: Platform deploy stage
+
+# Manual, gated deployment of platform/ to nexolaboral-stage.
+# A merge to main never deploys by itself; an operator dispatches this workflow with confirm=deploy.
+# It syncs platform/ (preserving deploy/.env and secrets/), applies the SQL migrations, rebuilds
+# the built services, and verifies the public platform endpoints. The previous images, compose
+# config and Caddyfile are kept on the host for automatic rollback.
+
+on:
+  workflow_dispatch:
+    inputs:
+      confirm:
+        description: 'Type deploy to confirm the stage platform deployment'
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+# Same lock as convenciones-deploy.yml: both workflows touch the shared nexolaboral-stage host
+# and its platform-edge network.
+concurrency:
+  group: deploy-staging
+  cancel-in-progress: false
+
+env:
+  PLATFORM_PUBLIC_BASE_URL: https://209-38-70-87.sslip.io
+
+jobs:
+  deploy:
+    name: Migrate and deploy platform stage
+    if: github.ref == 'refs/heads/main' && github.event.inputs.confirm == 'deploy'
+    runs-on: ubuntu-latest
+    environment: stage
+    timeout-minutes: 40
+
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Configure SSH
+        run: |
+          set -euo pipefail
+          mkdir -p ~/.ssh
+          umask 077
+          printf '%s\n' "${{ secrets.SSH_PRIVATE_KEY }}" > ~/.ssh/id_ed25519
+          chmod 600 ~/.ssh/id_ed25519
+          printf '%s\n' "${{ secrets.SSH_KNOWN_HOSTS }}" > ~/.ssh/known_hosts
+          chmod 600 ~/.ssh/known_hosts
+
+      - name: Save previous images and config for rollback
+        run: |
+          set -euo pipefail
+          ssh "${{ vars.SSH_USER }}@${{ vars.SSH_HOST }}" 'bash -s' <<'REMOTE'
+          set -euo pipefail
+          cd /opt/nexolaboral/deploy
+          backup="$HOME/.nexolaboral-platform-pre-deploy"
+          mkdir -p "$backup"
+          chmod 700 "$backup"
+          rm -f "$backup/ready" "$backup/Caddyfile.stage" "$backup/compose.stage.yml" "$backup/platform-commit"
+          cp -f Caddyfile.stage "$backup/Caddyfile.stage"
+          cp -f compose.stage.yml "$backup/compose.stage.yml"
+          grep '^PLATFORM_COMMIT=' .env > "$backup/platform-commit" || true
+          for svc in platform-api platform-dashboard; do
+            case "$svc" in
+              platform-api) repo="nexolaboral-stage-platform-api" ;;
+              platform-dashboard) repo="nexolaboral-stage-platform-dashboard" ;;
+            esac
+            cid="$(docker compose -f compose.stage.yml ps -q "$svc" 2>/dev/null | head -n 1 || true)"
+            if [ -n "$cid" ]; then
+              img="$(docker inspect -f '{{.Image}}' "$cid")"
+              docker tag "$img" "$repo:pre-deploy"
+            fi
+          done
+          touch "$backup/ready"
+          REMOTE
+
+      - name: Sync platform source
+        run: |
+          set -euo pipefail
+          rsync -az --delete \
+            --exclude='deploy/.env' \
+            --exclude='secrets/' \
+            -e 'ssh -o BatchMode=yes' \
+            platform/ "${{ vars.SSH_USER }}@${{ vars.SSH_HOST }}:/opt/nexolaboral/"
+
+      - name: Migrate and deploy
+        run: |
+          set -euo pipefail
+          # The remote script is read by `bash -s`; the migrator's stdin is redirected with /dev/null
+          # so it cannot consume the remaining deploy commands from the heredoc.
+          # shellcheck disable=SC2029
+          ssh "${{ vars.SSH_USER }}@${{ vars.SSH_HOST }}" \
+            "PLATFORM_COMMIT='${{ github.sha }}' bash -s" <<'REMOTE'
+          set -euo pipefail
+          cd /opt/nexolaboral/deploy
+          if grep -q '^PLATFORM_COMMIT=' .env; then
+            sed -i "s/^PLATFORM_COMMIT=.*/PLATFORM_COMMIT=$PLATFORM_COMMIT/" .env
+          else
+            printf '\nPLATFORM_COMMIT=%s\n' "$PLATFORM_COMMIT" >> .env
+          fi
+          docker compose -f compose.stage.yml --profile tools run --rm --no-deps platform-migrator < /dev/null
+          docker compose -f compose.stage.yml up -d --build --force-recreate platform-api platform-dashboard platform-edge
+          REMOTE
+
+      - name: Verify public platform endpoints and deployed SHA
+        env:
+          PUBLIC_BASE_URL: ${{ env.PLATFORM_PUBLIC_BASE_URL }}
+        run: |
+          set -euo pipefail
+          base="${PUBLIC_BASE_URL%/}"
+          ready=0
+          for _ in $(seq 1 60); do
+            ok=1
+            for path in health health/ready .well-known/openid-configuration .well-known/jwks version; do
+              code="$(curl -sS -o /dev/null -w '%{http_code}' --max-time 10 "$base/$path" || true)"
+              if [ "$code" != "200" ]; then
+                ok=0
+              fi
+            done
+            if [ "$ok" -eq 1 ]; then
+              ready=1
+              break
+            fi
+            sleep 3
+          done
+          if [ "$ready" -ne 1 ]; then
+            echo "public platform endpoints did not become ready"
+            exit 1
+          fi
+          commit="$(curl -fsS --max-time 10 "$base/version" | python3 -c 'import json,sys; print(json.load(sys.stdin).get("commit", ""))')"
+          if [ "$commit" != "${{ github.sha }}" ]; then
+            echo "deployed commit mismatch: $commit"
+            exit 1
+          fi
+          echo "public platform endpoints OK; deployed commit $commit"
+
+      - name: Roll back on failure
+        if: failure()
+        run: |
+          set -euo pipefail
+          ssh "${{ vars.SSH_USER }}@${{ vars.SSH_HOST }}" 'bash -s' <<'REMOTE'
+          set -euo pipefail
+          cd /opt/nexolaboral/deploy
+          backup="$HOME/.nexolaboral-platform-pre-deploy"
+          if [ ! -f "$backup/ready" ]; then
+            echo "No pre-deploy backup exists; nothing to roll back."
+            exit 0
+          fi
+          if [ -f "$backup/Caddyfile.stage" ]; then
+            cp -f "$backup/Caddyfile.stage" Caddyfile.stage
+          fi
+          if [ -f "$backup/compose.stage.yml" ]; then
+            cp -f "$backup/compose.stage.yml" compose.stage.yml
+          fi
+          if [ -s "$backup/platform-commit" ]; then
+            previous_commit="$(cat "$backup/platform-commit")"
+            sed -i "s/^PLATFORM_COMMIT=.*/$previous_commit/" .env
+          fi
+          for repo in nexolaboral-stage-platform-api nexolaboral-stage-platform-dashboard; do
+            if docker image inspect "$repo:pre-deploy" >/dev/null 2>&1; then
+              docker tag "$repo:pre-deploy" "$repo:latest"
+            fi
+          done
+          docker compose -f compose.stage.yml up -d --no-build --no-deps --force-recreate platform-api platform-dashboard platform-edge
+          REMOTE

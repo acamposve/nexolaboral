@@ -6,12 +6,14 @@ on:
     paths:
       - 'platform/**'
       - '.github/workflows/platform-ci.yml'
+      - '.github/workflows/platform-deploy.yml'
       - '.gitleaks.toml'
   push:
     branches: [main]
     paths:
       - 'platform/**'
       - '.github/workflows/platform-ci.yml'
+      - '.github/workflows/platform-deploy.yml'
       - '.gitleaks.toml'
 
 permissions:
