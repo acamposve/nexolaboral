@@ -22,6 +22,8 @@ public sealed class PlatformApiFixture : IDisposable
     private readonly PlatformApiFactory? factory;
     private readonly Dictionary<string, string?> previousEnvironment = [];
     private readonly Dictionary<string, string?> factoryConfiguration = [];
+    private readonly string oidcKeyDirectory =
+        Path.Combine(Path.GetTempPath(), $"platform-oidc-keys-{Guid.NewGuid():N}");
 
     public PlatformApiFixture()
     {
@@ -143,6 +145,11 @@ public sealed class PlatformApiFixture : IDisposable
         {
             Environment.SetEnvironmentVariable(name, value);
         }
+
+        if (Directory.Exists(this.oidcKeyDirectory))
+        {
+            Directory.Delete(this.oidcKeyDirectory, recursive: true);
+        }
     }
 
     private Dictionary<string, string?> BuildConfiguration(
@@ -167,6 +174,11 @@ public sealed class PlatformApiFixture : IDisposable
             ["RateLimiting:EvaluatePermitLimit"] = "10000",
             ["RateLimiting:EvaluateWindowSeconds"] = "60",
             ["RateLimiting:EvaluateQueueLimit"] = "0",
+            ["RateLimiting:UnauthenticatedPermitLimit"] = "10000",
+            ["RateLimiting:UnauthenticatedWindowSeconds"] = "60",
+            ["Platform:Oidc:Issuer"] = "http://localhost",
+            ["Platform:Oidc:Audience"] = "platform-api",
+            ["Platform:Oidc:KeyDirectory"] = this.oidcKeyDirectory,
         };
 
         foreach ((string key, string? value) in overrides)
