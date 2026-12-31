@@ -1,14 +1,18 @@
 # Public entry point. Caddy obtains and renews the Let's Encrypt certificate for the sslip.io name
 # and proxies everything to the internal nginx that serves the SPA and /api.
 # HTTP is redirected to HTTPS automatically by Caddy's automatic HTTPS.
+#
+# NOTE (nexolaboral-stage): platform-edge already binds ports 80/443 on the shared stage host.
+# Do not start this Convenciones Caddy instance in parallel with platform-edge; route through the
+# platform edge until the stacks are consolidated.
 
-138-197-15-40.sslip.io {
+209-38-70-87.sslip.io {
 	encode zstd gzip
 	reverse_proxy web:80
 }
 
 # Bare-IP entry point: the IP can never hold a trusted certificate, so send
 # anyone who types it to the name that does.
-http://138.197.15.40 {
-	redir https://138-197-15-40.sslip.io{uri} permanent
+http://209.38.70.87 {
+	redir https://209-38-70-87.sslip.io{uri} permanent
 }
