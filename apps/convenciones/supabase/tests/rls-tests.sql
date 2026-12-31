@@ -703,9 +703,10 @@ end $$;
 
 \echo '--- Tenant isolation: agreements (the other direction to R7) ---'
 
--- R34 — R7 proves a company A user sees its own two agreements, which a capability-only policy would
--- also satisfy. This proves the predicate: a company B editor holds agreement.read and must still see
--- none of company A's agreements, and none of their clauses.
+-- R34 — #138b made Published agreements readable across companies. R15b already published the
+-- originally-Draft fixture earlier in this transaction, so both company A agreements are now
+-- Published and a company B editor may read both of them and their clauses. Writes stay
+-- tenant-scoped (R35). R7 proves the own-company direction.
 do $$
 declare
     visible int;
@@ -719,10 +720,11 @@ begin
      where agreement_id in ('50000000-0000-0000-0000-000000000001',
                             '50000000-0000-0000-0000-000000000002');
     execute 'reset role';
-    if visible = 0 and clauses = 0 then
-        raise notice 'PASS: R34 a company B editor sees none of company A''s agreements or clauses';
+    if visible = 2 and clauses = 2 then
+        raise notice 'PASS: R34 a company B editor reads company A''s Published agreements and clauses';
     else
-        raise notice 'FAIL: R34 a company B editor saw % agreement(s) and % clause(s)', visible, clauses;
+        raise notice 'FAIL: R34 a company B editor saw % agreement(s) and % clause(s), expected 2 and 2',
+            visible, clauses;
     end if;
 end $$;
 

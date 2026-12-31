@@ -20,8 +20,14 @@ public static class WorkerComposition
         string connectionString)
     {
         var storageRoot = configuration["Documents:LocalRoot"]
-            ?? configuration["Documents:StorageRoot"]
-            ?? "/tmp/documents";
+            ?? configuration["Documents:StorageRoot"];
+        if (string.IsNullOrWhiteSpace(storageRoot))
+        {
+            throw new InvalidOperationException(
+                "Configure Documents:LocalRoot (or the legacy Documents:StorageRoot) with the mounted "
+                + "document volume.");
+        }
+
         services.AddSingleton<IDocumentStorage>(new LocalDocumentStorage(storageRoot));
 
         var aiEndpoint = configuration["AzureAi:Endpoint"];

@@ -170,6 +170,20 @@ describe('OidcAuthClient', () => {
     ).rejects.toMatchObject({ code: 'auth_state_mismatch' });
   });
 
+  it('rejects a callback from a different origin', async () => {
+    const { auth, navigate } = clientWith(vi.fn() as unknown as typeof fetch);
+
+    await auth.signIn();
+    const state = authorizationState(navigate);
+
+    expect(
+      await auth.completeAuthRedirect(
+        `https://evil.example.test/auth/callback?code=code-1&state=${state}`,
+      ),
+    ).toBe(false);
+    expect(await auth.getAccessToken()).toBeNull();
+  });
+
   it('reports a provider error without accepting a session', async () => {
     const { auth, navigate } = clientWith(vi.fn() as unknown as typeof fetch);
 

@@ -102,7 +102,7 @@ immediately.
 
 ## Tests
 
-109 tests across nineteen files: login (including the error-code, development-token and
+110 tests across nineteen files: login (including the error-code, development-token and
 no-browser-storage rules), document status/retry/text, upload validation and progress, keyboard and
 360 px shell, file validation, the API client boundary, auth configuration and the bundle scanner
 itself.
