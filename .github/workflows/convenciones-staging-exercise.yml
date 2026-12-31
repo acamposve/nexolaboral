@@ -69,7 +69,7 @@ jobs:
       SUPABASE_DB_USER: ${{ vars.SUPABASE_DB_USER }}
       SUPABASE_DB_PASSWORD: ${{ secrets.SUPABASE_DB_PASSWORD }}
       SSH_TARGET: ${{ vars.SSH_USER }}@${{ vars.SSH_HOST }}
-      STAGING_API_URL: https://138-197-15-40.sslip.io/api
+      STAGING_API_URL: https://209-38-70-87.sslip.io/api
       WINDOW_MINUTES: ${{ github.event.inputs.window_minutes }}
       ALLOWED_DOCUMENT_ID: ${{ github.event.inputs.allowed_document_id }}
       ALLOWED_RUN_ID: ${{ github.event.inputs.allowed_run_id }}
