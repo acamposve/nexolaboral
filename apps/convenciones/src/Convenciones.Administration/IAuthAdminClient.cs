@@ -1,12 +1,13 @@
 namespace Convenciones.Administration;
 
 /// <summary>
-/// The Supabase Auth Admin API, as the provisioning path needs it (#146a, ADR-030).
+/// The identity provider's user-provisioning API, as the invitation path needs it (#146a, ADR-030).
 /// </summary>
 /// <remarks>
 /// The interface lives here, in the application module, and the HTTP implementation lives in the API
 /// host: the orchestration below is testable with a stub, and the privileged key never appears outside
-/// the process that already holds it.
+/// the process that already holds it. The current platform OIDC cut exposes no provisioning API, so
+/// the deployment uses <c>NullAuthAdminClient</c> and the endpoint fails closed.
 /// </remarks>
 public interface IAuthAdminClient
 {

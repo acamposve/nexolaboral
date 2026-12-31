@@ -8,9 +8,8 @@ function authWith(token: string | null): AuthClient {
     signIn: async () => undefined,
     signOut: async () => undefined,
     getAccessToken: async () => token,
-    completeAuthRedirect: async () => undefined,
-    setPassword: async () => undefined,
-    requestPasswordReset: async () => undefined,
+    completeAuthRedirect: async () => false,
+    getUserInfo: async () => null,
   };
 }
 

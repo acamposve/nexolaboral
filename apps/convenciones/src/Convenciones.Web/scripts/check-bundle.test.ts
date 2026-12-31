@@ -14,7 +14,6 @@ describe('bundle scan', () => {
   });
 
   it('does not flag the library prefix that is not a key', () => {
-    // @supabase/supabase-js contains `startsWith("sb_secret_")` in its own validation helper.
     expect(scanText('const isSecret = (key) => key.startsWith("sb_secret_");')).toEqual([]);
   });
 
@@ -25,8 +24,8 @@ describe('bundle scan', () => {
   it('passes a bundle containing only public configuration', () => {
     const bundle = [
       'const api = "https://api.example.test";',
-      'const project = "https://abcdef.supabase.co";',
-      'const anon = "public-anon-key";',
+      'const oidc = "https://identity.example.test";',
+      'const clientId = "public-client-id";',
     ].join('\n');
 
     expect(scanText(bundle)).toEqual([]);

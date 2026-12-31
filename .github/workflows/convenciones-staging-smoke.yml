@@ -34,22 +34,20 @@ jobs:
     runs-on: ubuntu-latest
     environment: staging
     timeout-minutes: 10
+    env:
+      CONVENCIONES_DB_HOST: ${{ vars.CONVENCIONES_DB_HOST }}
+      CONVENCIONES_DB_PORT: ${{ vars.CONVENCIONES_DB_PORT }}
+      CONVENCIONES_DB_NAME: ${{ vars.CONVENCIONES_DB_NAME }}
+      CONVENCIONES_DB_USER: ${{ vars.CONVENCIONES_DB_USER }}
+      CONVENCIONES_DB_PASSWORD: ${{ secrets.CONVENCIONES_DB_PASSWORD }}
+      CONVENCIONES_DB_SSLMODE: ${{ vars.CONVENCIONES_DB_SSLMODE }}
+      CONVENCIONES_DB_CONTAINER: ${{ vars.CONVENCIONES_DB_CONTAINER }}
+      DOCUMENTS_LOCAL_ROOT: /var/lib/convenciones/documents
+      SSH_TARGET: ${{ vars.SSH_USER }}@${{ vars.SSH_HOST }}
+      PUBLIC_BASE_URL: ${{ vars.CONVENCIONES_PUBLIC_BASE_URL }}
     steps:
       - uses: actions/checkout@v5
 
-      - name: Show recent processing failures (read-only)
-        env:
-          DB_HOST: ${{ vars.SUPABASE_DB_HOST }}
-          DB_PORT: ${{ vars.SUPABASE_DB_PORT }}
-          DB_NAME: ${{ vars.SUPABASE_DB_NAME }}
-          DB_USER: ${{ vars.SUPABASE_DB_USER }}
-          DB_PASSWORD: ${{ secrets.SUPABASE_DB_PASSWORD }}
-        run: |
-          sudo apt-get update -qq
-          sudo apt-get install -y -qq postgresql-client
-          PGPASSWORD="$DB_PASSWORD" PGSSLMODE=require psql \
-            --host "$DB_HOST" --port "$DB_PORT" --username "$DB_USER" --dbname "$DB_NAME" \
-            --no-psqlrc -c "select id, status::text, error_code, left(error_message, 500) as error_message from platform.processing_run where status in ('Failed','Running') order by updated_at desc limit 5;"
       - name: Configure SSH
         env:
           SSH_PRIVATE_KEY: ${{ secrets.SSH_PRIVATE_KEY }}
@@ -61,6 +59,13 @@ jobs:
           chmod 600 ~/.ssh/id_ed25519
           printf '%s\n' "$SSH_KNOWN_HOSTS" > ~/.ssh/known_hosts
           chmod 600 ~/.ssh/known_hosts
+
+      - name: Show recent processing failures (read-only)
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq postgresql-client
+          . scripts/staging/lib.sh
+          psql_run -c "select id, status::text, error_code, left(error_message, 500) as error_message from platform.processing_run where status in ('Failed','Running') order by updated_at desc limit 5;"
 
       - name: Recent worker logs (read-only)
         if: always()
@@ -79,20 +84,21 @@ jobs:
       - name: Verify HTTPS, redirect, worker and connectivity
         env:
           SSH_TARGET: ${{ vars.SSH_USER }}@${{ vars.SSH_HOST }}
+          PUBLIC_BASE_URL: ${{ vars.CONVENCIONES_PUBLIC_BASE_URL }}
         run: |
           set -euo pipefail
-          ssh -o BatchMode=yes -o StrictHostKeyChecking=yes "$SSH_TARGET" 'bash -s' <<'REMOTE'
+          ssh -o BatchMode=yes -o StrictHostKeyChecking=yes "$SSH_TARGET" "PUBLIC_BASE_URL='$PUBLIC_BASE_URL' bash -s" <<'REMOTE'
           set -euo pipefail
           cd /opt/convenciones
-          host='209-38-70-87.sslip.io'
 
           echo "== HTTPS readiness =="
-          curl -fsS "https://$host/health/ready"
+          curl -fsS "$PUBLIC_BASE_URL/api/health/ready"
           echo ""
 
           echo "== HTTP redirect =="
-          code="$(curl -sS -o /dev/null -w '%{http_code}' "http://$host/health/ready")"
-          location="$(curl -sS -o /dev/null -w '%{redirect_url}' "http://$host/health/ready")"
+          http_url="${PUBLIC_BASE_URL/https:\/\//http:\/\/}"
+          code="$(curl -sS -o /dev/null -w '%{http_code}' "$http_url/api/health/ready")"
+          location="$(curl -sS -o /dev/null -w '%{redirect_url}' "$http_url/api/health/ready")"
           test "$code" = "308" || test "$code" = "301"
           case "$location" in https://*) ;; *) echo "unexpected redirect: $location"; exit 1 ;; esac
           echo "http=$code -> $location"
@@ -107,7 +113,7 @@ jobs:
 
           echo "== container config presence (names only) =="
           docker compose exec -T api sh -c '
-            for name in AzureAi__Endpoint AzureAi__Deployment AzureAi__ApiKey DocumentIntelligence__Endpoint DocumentIntelligence__ApiKey Documents__SupabaseUrl Documents__Bucket; do
+            for name in AzureAi__Endpoint AzureAi__Deployment AzureAi__ApiKey DocumentIntelligence__Endpoint DocumentIntelligence__ApiKey Documents__LocalRoot Jwt__Issuer Jwt__Audience Jwt__MetadataAddress Database__Host; do
               eval "test -n \"\$$name\"" || { echo "missing $name"; exit 1; }
             done
             echo "required configuration names present"
@@ -118,7 +124,7 @@ jobs:
           echo "web container has no .env"
 
           echo "== dotfile is not served =="
-          dot_code="$(curl -sS -o /dev/null -w '%{http_code}' "https://$host/.env")"
+          dot_code="$(curl -sS -o /dev/null -w '%{http_code}' "$PUBLIC_BASE_URL/.env")"
           test "$dot_code" = "403" || test "$dot_code" = "404"
           echo "dotfile status=$dot_code"
 
@@ -128,11 +134,6 @@ jobs:
           echo "foundry=$foundry di=$di"
           case "$foundry" in 2*|3*|401|403|404) ;; *) echo "foundry connectivity failed"; exit 1 ;; esac
           case "$di" in 2*|3*|401|403|404) ;; *) echo "di connectivity failed"; exit 1 ;; esac
-
-          echo "== Supabase network reachability =="
-          supabase="$(curl -sS -o /dev/null -w '%{http_code}' https://ckvsbwbnhpvwdbpnyxgs.supabase.co/ || true)"
-          echo "supabase=$supabase"
-          case "$supabase" in 2*|3*|401|403) ;; *) echo "supabase connectivity failed"; exit 1 ;; esac
           REMOTE
 
   # The release smoke gate (T19 AC3). Mutating by design: it creates, publishes and then removes
@@ -146,16 +147,22 @@ jobs:
     # Only has to outlive the step budget below, so the `if: always()` cleanup step still gets to run.
     timeout-minutes: 30
     env:
-      SUPABASE_URL: ${{ vars.SUPABASE_URL }}
-      SUPABASE_ANON_KEY: ${{ vars.SUPABASE_PUBLISHABLE_KEY }}
-      SUPABASE_SERVICE_KEY: ${{ secrets.SUPABASE_SECRET_KEY }}
-      SUPABASE_DB_HOST: ${{ vars.SUPABASE_DB_HOST }}
-      SUPABASE_DB_PORT: ${{ vars.SUPABASE_DB_PORT }}
-      SUPABASE_DB_NAME: ${{ vars.SUPABASE_DB_NAME }}
-      SUPABASE_DB_USER: ${{ vars.SUPABASE_DB_USER }}
-      SUPABASE_DB_PASSWORD: ${{ secrets.SUPABASE_DB_PASSWORD }}
+      CONVENCIONES_DB_HOST: ${{ vars.CONVENCIONES_DB_HOST }}
+      CONVENCIONES_DB_PORT: ${{ vars.CONVENCIONES_DB_PORT }}
+      CONVENCIONES_DB_NAME: ${{ vars.CONVENCIONES_DB_NAME }}
+      CONVENCIONES_DB_USER: ${{ vars.CONVENCIONES_DB_USER }}
+      CONVENCIONES_DB_PASSWORD: ${{ secrets.CONVENCIONES_DB_PASSWORD }}
+      CONVENCIONES_DB_SSLMODE: ${{ vars.CONVENCIONES_DB_SSLMODE }}
+      CONVENCIONES_DB_CONTAINER: ${{ vars.CONVENCIONES_DB_CONTAINER }}
+      DOCUMENTS_LOCAL_ROOT: /var/lib/convenciones/documents
+      STAGING_OIDC_AUTHORITY: https://209-38-70-87.sslip.io
+      STAGING_OIDC_CLIENT_ID: ${{ vars.CONVENCIONES_OIDC_CLIENT_ID }}
+      STAGING_OIDC_REDIRECT_URI: ${{ vars.CONVENCIONES_OIDC_REDIRECT_URI }}
+      STAGING_OIDC_SMOKE_EMAIL: ${{ vars.STAGING_OIDC_SMOKE_EMAIL }}
+      STAGING_OIDC_SMOKE_SUB: ${{ vars.STAGING_OIDC_SMOKE_SUB }}
+      STAGING_OIDC_SMOKE_PASSWORD: ${{ secrets.STAGING_OIDC_SMOKE_PASSWORD }}
       SSH_TARGET: ${{ vars.SSH_USER }}@${{ vars.SSH_HOST }}
-      STAGING_API_URL: https://209-38-70-87.sslip.io/api
+      STAGING_API_URL: ${{ vars.CONVENCIONES_PUBLIC_BASE_URL }}/api
     steps:
       - uses: actions/checkout@v5
 
@@ -211,16 +218,22 @@ jobs:
     environment: staging
     timeout-minutes: 10
     env:
-      SUPABASE_URL: ${{ vars.SUPABASE_URL }}
-      SUPABASE_ANON_KEY: ${{ vars.SUPABASE_PUBLISHABLE_KEY }}
-      SUPABASE_SERVICE_KEY: ${{ secrets.SUPABASE_SECRET_KEY }}
-      SUPABASE_DB_HOST: ${{ vars.SUPABASE_DB_HOST }}
-      SUPABASE_DB_PORT: ${{ vars.SUPABASE_DB_PORT }}
-      SUPABASE_DB_NAME: ${{ vars.SUPABASE_DB_NAME }}
-      SUPABASE_DB_USER: ${{ vars.SUPABASE_DB_USER }}
-      SUPABASE_DB_PASSWORD: ${{ secrets.SUPABASE_DB_PASSWORD }}
+      CONVENCIONES_DB_HOST: ${{ vars.CONVENCIONES_DB_HOST }}
+      CONVENCIONES_DB_PORT: ${{ vars.CONVENCIONES_DB_PORT }}
+      CONVENCIONES_DB_NAME: ${{ vars.CONVENCIONES_DB_NAME }}
+      CONVENCIONES_DB_USER: ${{ vars.CONVENCIONES_DB_USER }}
+      CONVENCIONES_DB_PASSWORD: ${{ secrets.CONVENCIONES_DB_PASSWORD }}
+      CONVENCIONES_DB_SSLMODE: ${{ vars.CONVENCIONES_DB_SSLMODE }}
+      CONVENCIONES_DB_CONTAINER: ${{ vars.CONVENCIONES_DB_CONTAINER }}
+      DOCUMENTS_LOCAL_ROOT: /var/lib/convenciones/documents
+      STAGING_OIDC_AUTHORITY: https://209-38-70-87.sslip.io
+      STAGING_OIDC_CLIENT_ID: ${{ vars.CONVENCIONES_OIDC_CLIENT_ID }}
+      STAGING_OIDC_REDIRECT_URI: ${{ vars.CONVENCIONES_OIDC_REDIRECT_URI }}
+      STAGING_OIDC_SMOKE_EMAIL: ${{ vars.STAGING_OIDC_SMOKE_EMAIL }}
+      STAGING_OIDC_SMOKE_SUB: ${{ vars.STAGING_OIDC_SMOKE_SUB }}
+      STAGING_OIDC_SMOKE_PASSWORD: ${{ secrets.STAGING_OIDC_SMOKE_PASSWORD }}
       SSH_TARGET: ${{ vars.SSH_USER }}@${{ vars.SSH_HOST }}
-      STAGING_API_URL: https://209-38-70-87.sslip.io/api
+      STAGING_API_URL: ${{ vars.CONVENCIONES_PUBLIC_BASE_URL }}/api
     steps:
       - uses: actions/checkout@v5
 

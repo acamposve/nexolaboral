@@ -8,7 +8,7 @@ token described in the platform handoff.
 **Contracts:** `acamposve/nexolaboral-platform`, `docs/F1_CONVENCIONES_PR_HANDOFF.md` and
 `docs/F1_CONVENCIONES_INTEGRATION_PLAN.md` at commit `c0cd888`. The platform control plane is
 PostgreSQL-only and is consumed **only** over HTTPS `POST /v1/entitlements/evaluate`; this change
-does not add a Supabase dependency or a direct connection to the platform database. Convenciones
+does not add a direct connection to the platform database. Convenciones
 keeps its existing company-scoped `company_id`/RLS model; no `tenant_id` column is added.
 
 ## What was added

@@ -9,7 +9,7 @@ This module creates the Azure AI resources for the clause extraction capability:
 - a monthly budget with optional alerts;
 - network restriction to the droplet IP (`restrict_network = true` by default).
 
-The application keeps running on the existing droplet and Supabase database. Nothing here moves
+The application keeps running on the existing droplet and the platform PostgreSQL database. Nothing here moves
 the hosting or the database to Azure.
 
 ## Where Terraform runs
@@ -110,6 +110,6 @@ Restore the OpenAI model (`gpt-5.4-mini`, `DataZoneStandard`) once the block is 
 ## What this module does not do
 
 - It does not create the runtime client secret (by design: it must not enter the state).
-- It does not create the Supabase database, the droplet or the application containers.
+- It does not create the platform database, the droplet or the application containers.
 - It does not delete the previous `rg-comparador-demo` resources. That is a separate, destructive
   decision that requires explicit approval and is not automated here.

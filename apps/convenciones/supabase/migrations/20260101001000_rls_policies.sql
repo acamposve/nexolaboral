@@ -4,7 +4,7 @@
 -- Every table is protected. The policies encode three separate questions, which the Phase 4
 -- requirement insists must not be conflated:
 --
---   1. WHO is asking        -> platform.current_user_id()      (the Supabase JWT subject)
+--   1. WHO is asking        -> platform.current_user_id()      (the platform JWT subject)
 --   2. MAY they act         -> platform.is_active_user()        (provisioned, not blocked, not expired)
 --                              platform.has_capability(...)     (explicit grant, no implicit superuser)
 --   3. WHICH rows           -> policy USING/WITH CHECK clauses, including same-case composite rules

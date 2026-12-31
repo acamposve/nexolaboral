@@ -93,7 +93,7 @@ public static class IdentityServiceCollectionExtensions
         {
             throw new InvalidOperationException(
                 "Configure either Jwt:SigningKey (local development and tests) or "
-                + "Jwt:MetadataAddress / Jwt:Authority (Supabase JWKS). Refusing to start without a "
+                + "Jwt:MetadataAddress / Jwt:Authority (platform OIDC discovery). Refusing to start without a "
                 + "way to validate token signatures.");
         }
 

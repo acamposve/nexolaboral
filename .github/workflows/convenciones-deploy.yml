@@ -63,15 +63,19 @@ jobs:
 
       - name: Build and push the web image
         env:
-          VITE_SUPABASE_URL: ${{ vars.SUPABASE_URL }}
-          VITE_SUPABASE_ANON_KEY: ${{ vars.SUPABASE_PUBLISHABLE_KEY }}
+          VITE_OIDC_AUTHORITY: https://209-38-70-87.sslip.io
+          VITE_OIDC_CLIENT_ID: ${{ vars.CONVENCIONES_OIDC_CLIENT_ID }}
+          VITE_OIDC_REDIRECT_URI: ${{ vars.CONVENCIONES_OIDC_REDIRECT_URI }}
         run: |
           set -euo pipefail
+          : "${VITE_OIDC_CLIENT_ID:?CONVENCIONES_OIDC_CLIENT_ID is required}"
+          : "${VITE_OIDC_REDIRECT_URI:?CONVENCIONES_OIDC_REDIRECT_URI is required}"
           image="ghcr.io/${GITHUB_REPOSITORY,,}/web:${GITHUB_SHA}"
           docker build --file Dockerfile.web --tag "$image" \
             --build-arg VITE_API_BASE_URL=/api \
-            --build-arg VITE_SUPABASE_URL="$VITE_SUPABASE_URL" \
-            --build-arg VITE_SUPABASE_ANON_KEY="$VITE_SUPABASE_ANON_KEY" .
+            --build-arg VITE_OIDC_AUTHORITY="$VITE_OIDC_AUTHORITY" \
+            --build-arg VITE_OIDC_CLIENT_ID="$VITE_OIDC_CLIENT_ID" \
+            --build-arg VITE_OIDC_REDIRECT_URI="$VITE_OIDC_REDIRECT_URI" .
           pushed=0
           for attempt in 1 2 3; do
             if docker push "$image"; then pushed=1; break; fi
@@ -92,14 +96,13 @@ jobs:
 
       - name: Write the environment file
         env:
-          DB_HOST: ${{ vars.SUPABASE_DB_HOST }}
-          DB_PORT: ${{ vars.SUPABASE_DB_PORT }}
-          DB_NAME: ${{ vars.SUPABASE_DB_NAME }}
-          DB_USER: ${{ vars.SUPABASE_DB_USER }}
-          DB_PASSWORD: ${{ secrets.SUPABASE_DB_PASSWORD }}
-          SUPABASE_URL: ${{ vars.SUPABASE_URL }}
-          SECRET_KEY: ${{ secrets.SUPABASE_SECRET_KEY }}
-          PUBLIC_BASE_URL: https://209-38-70-87.sslip.io
+          DB_HOST: ${{ vars.CONVENCIONES_DB_HOST }}
+          DB_PORT: ${{ vars.CONVENCIONES_DB_PORT }}
+          DB_NAME: ${{ vars.CONVENCIONES_DB_NAME }}
+          DB_USER: ${{ vars.CONVENCIONES_DB_USER }}
+          DB_PASSWORD: ${{ secrets.CONVENCIONES_DB_PASSWORD }}
+          DB_SSLMODE: ${{ vars.CONVENCIONES_DB_SSLMODE }}
+          PUBLIC_BASE_URL: ${{ vars.CONVENCIONES_PUBLIC_BASE_URL }}
           AZURE_AI_ENDPOINT: ${{ vars.AZURE_AI_ENDPOINT }}
           AZURE_AI_DEPLOYMENT: ${{ vars.AZURE_AI_DEPLOYMENT }}
           AZURE_AI_API_KEY: ${{ secrets.AZURE_AI_API_KEY }}
@@ -112,7 +115,16 @@ jobs:
         run: |
           set -euo pipefail
           umask 077
+          : "${DB_HOST:?CONVENCIONES_DB_HOST is required}"
+          : "${DB_PORT:?CONVENCIONES_DB_PORT is required}"
+          : "${DB_NAME:?CONVENCIONES_DB_NAME is required}"
+          : "${DB_USER:?CONVENCIONES_DB_USER is required}"
+          : "${DB_PASSWORD:?CONVENCIONES_DB_PASSWORD is required}"
+          : "${DB_SSLMODE:?CONVENCIONES_DB_SSLMODE is required}"
+          : "${PUBLIC_BASE_URL:?CONVENCIONES_PUBLIC_BASE_URL is required}"
+          PUBLIC_BASE_URL="${PUBLIC_BASE_URL%/}"
           password_b64="$(printf '%s' "$DB_PASSWORD" | base64 -w0)"
+          public_origin="$(printf '%s' "$PUBLIC_BASE_URL" | sed -E 's#^(https?://[^/]+).*#\1#')"
           if [ -z "${AZURE_AI_ENDPOINT:-}" ] || [ -z "${AZURE_AI_DEPLOYMENT:-}" ] || [ -z "${AZURE_AI_API_KEY:-}" ]; then
             echo "::warning::Azure AI settings are incomplete; the worker will stay at stage_not_configured."
           fi
@@ -128,15 +140,12 @@ jobs:
             printf 'Database__Name=%s\n' "$DB_NAME"
             printf 'Database__User=%s\n' "$DB_USER"
             printf 'Database__PasswordBase64=%s\n' "$password_b64"
-            printf 'Jwt__Issuer=%s/auth/v1\n' "$SUPABASE_URL"
-            printf 'Jwt__Audience=authenticated\n'
-            printf 'Jwt__MetadataAddress=%s/auth/v1/.well-known/openid-configuration\n' "$SUPABASE_URL"
-            printf 'Cors__AllowedOrigins__0=%s\n' "$PUBLIC_BASE_URL"
-            printf 'Documents__SupabaseUrl=%s\n' "$SUPABASE_URL"
-            printf 'Documents__SupabaseSecretKey=%s\n' "$SECRET_KEY"
-            printf 'Documents__Bucket=documents\n'
-            # Where the invitation link returns to (ADR-030); the route is {SiteUrl}/auth/set-password.
-            printf 'Supabase__SiteUrl=%s\n' "$PUBLIC_BASE_URL"
+            printf 'Database__SslMode=%s\n' "$DB_SSLMODE"
+            printf 'Jwt__Issuer=https://209-38-70-87.sslip.io\n'
+            printf 'Jwt__Audience=platform-api\n'
+            printf 'Jwt__MetadataAddress=https://209-38-70-87.sslip.io/.well-known/openid-configuration\n'
+            printf 'Cors__AllowedOrigins__0=%s\n' "$public_origin"
+            printf 'Documents__LocalRoot=/var/lib/convenciones/documents\n'
             printf 'AzureAi__Endpoint=%s\n' "$AZURE_AI_ENDPOINT"
             printf 'AzureAi__Deployment=%s\n' "$AZURE_AI_DEPLOYMENT"
             printf 'AzureAi__ApiKey=%s\n' "$AZURE_AI_API_KEY"
@@ -166,12 +175,12 @@ jobs:
       - name: Keep the previous environment for rollback
         run: |
           ssh "${{ vars.SSH_USER }}@${{ vars.SSH_HOST }}" \
-            'mkdir -p /opt/convenciones && cd /opt/convenciones && if [ -f .env ]; then cp .env .env.previous; fi && if [ -f docker-compose.yml ]; then cp docker-compose.yml docker-compose.previous.yml; fi && if [ -f Caddyfile ]; then cp Caddyfile Caddyfile.previous; fi'
+            'mkdir -p /opt/convenciones && cd /opt/convenciones && if [ -f .env ]; then cp .env .env.previous; fi && if [ -f docker-compose.yml ]; then cp docker-compose.yml docker-compose.previous.yml; fi'
 
       - name: Upload compose and environment
         run: |
           set -euo pipefail
-          scp deploy/docker-compose.yml deploy/Caddyfile .env "${{ vars.SSH_USER }}@${{ vars.SSH_HOST }}:/opt/convenciones/"
+          scp deploy/docker-compose.yml .env "${{ vars.SSH_USER }}@${{ vars.SSH_HOST }}:/opt/convenciones/"
           ssh "${{ vars.SSH_USER }}@${{ vars.SSH_HOST }}" 'chmod 600 /opt/convenciones/.env'
 
       - name: Log in to GHCR on the droplet
@@ -194,14 +203,39 @@ jobs:
           python3 scripts/deploy/assert-worker-disabled.py rendered-compose.json
 
       - name: Migrate and start
-        run: |
-          ssh "${{ vars.SSH_USER }}@${{ vars.SSH_HOST }}" 'set -euo pipefail; cd /opt/convenciones; export Worker__Enabled=false; docker compose pull -q; docker compose run --rm --no-deps migrator; docker compose stop web caddy >/dev/null 2>&1 || true; rm -f docker-compose.worker-on.yml; docker compose up -d --remove-orphans; docker compose up -d --force-recreate worker; for i in $(seq 1 60); do if curl -fsS --resolve 209-38-70-87.sslip.io:443:127.0.0.1 https://209-38-70-87.sslip.io/health/ready >/dev/null; then exit 0; fi; sleep 2; done; echo "readiness did not become available"; exit 1'
-
-      - name: Verify over the public address
+        env:
+          PUBLIC_BASE_URL: ${{ vars.CONVENCIONES_PUBLIC_BASE_URL }}
         run: |
           set -euo pipefail
+          PUBLIC_BASE_URL="${PUBLIC_BASE_URL%/}"
+          ssh "${{ vars.SSH_USER }}@${{ vars.SSH_HOST }}" "PUBLIC_BASE_URL='$PUBLIC_BASE_URL' bash -s" <<'REMOTE'
+          set -euo pipefail
+          cd /opt/convenciones
+          export Worker__Enabled=false
+          docker compose pull -q
+          docker compose run --rm --no-deps migrator
+          docker compose stop web >/dev/null 2>&1 || true
+          rm -f docker-compose.worker-on.yml
+          docker compose up -d --remove-orphans
+          docker compose up -d --force-recreate worker
+          for _ in $(seq 1 60); do
+            if curl -fsS "$PUBLIC_BASE_URL/api/health/ready" >/dev/null; then
+              exit 0
+            fi
+            sleep 2
+          done
+          echo "readiness did not become available"
+          exit 1
+          REMOTE
+
+      - name: Verify over the public address
+        env:
+          PUBLIC_BASE_URL: ${{ vars.CONVENCIONES_PUBLIC_BASE_URL }}
+        run: |
+          set -euo pipefail
+          PUBLIC_BASE_URL="${PUBLIC_BASE_URL%/}"
           for _ in $(seq 1 20); do
-            if curl -fsS "https://209-38-70-87.sslip.io/health/ready" >/dev/null; then
+            if curl -fsS "$PUBLIC_BASE_URL/api/health/ready" >/dev/null; then
               echo "public readiness OK"
               exit 0
             fi
@@ -214,4 +248,4 @@ jobs:
         if: failure()
         run: |
           ssh "${{ vars.SSH_USER }}@${{ vars.SSH_HOST }}" \
-            'set -euo pipefail; cd /opt/convenciones; export Worker__Enabled=false; if [ -f .env.previous ]; then mv .env.previous .env; fi; if [ -f docker-compose.previous.yml ]; then mv docker-compose.previous.yml docker-compose.yml; fi; if [ -f Caddyfile.previous ]; then mv Caddyfile.previous Caddyfile; fi; rm -f docker-compose.worker-on.yml; docker compose up -d --remove-orphans; docker compose up -d --force-recreate worker'
+            'set -euo pipefail; cd /opt/convenciones; export Worker__Enabled=false; if [ -f .env.previous ]; then mv .env.previous .env; fi; if [ -f docker-compose.previous.yml ] && ! grep -q "^  caddy:" docker-compose.previous.yml; then mv docker-compose.previous.yml docker-compose.yml; fi; rm -f docker-compose.worker-on.yml; docker compose up -d --remove-orphans; docker compose up -d --force-recreate worker'

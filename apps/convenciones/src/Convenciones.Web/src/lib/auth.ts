@@ -1,164 +1,358 @@
-import { createClient, type SupabaseClient } from '@supabase/supabase-js';
 import { AuthError } from './errors';
 
 /**
  * The authentication boundary the application depends on.
  *
- * The real implementation is Supabase Auth. Tests and local development supply an in-memory
- * stand-in, so no test needs a Supabase project and no token is ever written to browser storage.
- *
- * Since #146b the boundary also covers the two flows the application now owns: consuming an
- * invitation or recovery link, and setting the password of the temporary session that link creates.
- * The application still never stores a password — it hands it to the provider and forgets it.
+ * The deployment uses the platform OIDC provider with Authorization Code + PKCE. Tokens stay in
+ * memory; the only value written to sessionStorage is the short-lived PKCE transaction (state,
+ * verifier, nonce) needed to survive the redirect to the provider.
  */
+export interface OidcUserInfo {
+  sub: string;
+  email?: string;
+  email_verified?: boolean;
+  name?: string;
+  role?: string | string[];
+  tenant_id?: string | string[];
+}
+
 export interface AuthClient {
   readonly isConfigured: boolean;
-  signIn(email: string, password: string): Promise<void>;
+  signIn(): Promise<void>;
   /** Development-only path: accept a token already minted for a real API account. */
   signInWithToken?(token: string): Promise<void>;
   signOut(): Promise<void>;
   getAccessToken(): Promise<string | null>;
-
   /**
-   * Consumes an invitation or recovery link: adopts the tokens of the fragment, or exchanges a PKCE
-   * `code` if the project ever mints one. Throws `auth_link_invalid` when the URL carries neither.
+   * Consumes an OIDC callback. Returns true only when the URL belongs to this client's redirect URI
+   * and carried a code or an error; unrelated URLs are a no-op.
    */
-  completeAuthRedirect(url: string): Promise<void>;
-
-  /** Sets the password of the session that link created. The password is not kept anywhere. */
-  setPassword(password: string): Promise<void>;
-
-  /**
-   * Sends a recovery link. Resolves even when the address has no account, so the screen cannot be used
-   * to discover which addresses exist.
-   */
-  requestPasswordReset(email: string, redirectTo: string): Promise<void>;
+  completeAuthRedirect(url: string): Promise<boolean>;
+  getUserInfo(): Promise<OidcUserInfo | null>;
 }
 
-/**
- * Supabase Auth adapter.
- *
- * `persistSession: false` is deliberate: the access and refresh tokens stay in memory, so there is
- * nothing in `localStorage` for an XSS to read. The cost is that a page reload signs the user out;
- * the security model prefers that to a stored token.
- *
- * `flowType: 'implicit'` is deliberate too, and it is what makes email links work. With PKCE the
- * recovery link carries a `code` that can only be exchanged on the browser tab that requested it, in
- * the same session — and this client keeps nothing between tabs by design (`persistSession: false`),
- * so opening the email in a new tab or on another device failed. The implicit flow returns the tokens
- * in the fragment, which any tab can adopt, and it is the shape the server already mints for an
- * invitation (`POST /invite` sends no `code_challenge`). A `?code=` is still accepted for a project
- * configured for PKCE; it is the fallback now, not the road.
- */
-export class SupabaseAuthClient implements AuthClient {
-  readonly isConfigured = true;
-  private readonly client: SupabaseClient;
+export interface OidcConfig {
+  authority: string;
+  clientId: string;
+  redirectUri: string;
+}
 
-  constructor(url: string, anonKey: string, client?: SupabaseClient) {
-    this.client =
-      client ??
-      createClient(url, anonKey, {
-        auth: {
-          persistSession: false,
-          autoRefreshToken: true,
-          detectSessionInUrl: false,
-          flowType: 'implicit',
-        },
-      });
+export interface OidcDependencies {
+  fetch?: typeof fetch;
+  storage?: Pick<Storage, 'getItem' | 'setItem' | 'removeItem'>;
+  navigate?: (url: string) => void;
+}
+
+interface TokenResponse {
+  access_token?: string;
+  id_token?: string;
+  refresh_token?: string;
+  expires_in?: number;
+  error?: string;
+}
+
+interface PendingAuthorization {
+  state: string;
+  verifier: string;
+}
+
+const PKCE_STORAGE_KEY = 'convenciones.oidc.pkce';
+const SCOPE = 'openid profile email roles offline_access';
+
+/**
+ * OIDC Authorization Code + PKCE client for the platform provider.
+ *
+ * Access, ID and refresh tokens live in memory only. A page reload loses the session; the security
+ * model deliberately prefers that to keeping bearer tokens in browser storage.
+ */
+export class OidcAuthClient implements AuthClient {
+  readonly isConfigured = true;
+
+  private readonly authority: string;
+  private readonly clientId: string;
+  private readonly redirectUri: string;
+  private readonly fetchImpl: typeof fetch;
+  private readonly storage: Pick<Storage, 'getItem' | 'setItem' | 'removeItem'>;
+  private readonly navigate: (url: string) => void;
+
+  private accessToken: string | null = null;
+  private accessTokenExpiresAt: number | null = null;
+  private idToken: string | null = null;
+  private refreshToken: string | null = null;
+  private userInfo: OidcUserInfo | null = null;
+
+  constructor(config: OidcConfig, dependencies: OidcDependencies = {}) {
+    this.authority = config.authority.replace(/\/+$/, '');
+    this.clientId = config.clientId;
+    this.redirectUri = config.redirectUri;
+    this.fetchImpl = dependencies.fetch ?? globalThis.fetch.bind(globalThis);
+    this.storage = dependencies.storage ?? window.sessionStorage;
+    this.navigate = dependencies.navigate ?? ((url) => window.location.assign(url));
   }
 
-  async signIn(email: string, password: string): Promise<void> {
-    const { error } = await this.client.auth.signInWithPassword({ email, password });
+  async signIn(): Promise<void> {
+    const state = randomBase64Url(16);
+    const verifier = randomBase64Url(32);
+    const challenge = await sha256Base64Url(verifier);
 
-    if (error) {
-      // Supabase provides a stable code (invalid_credentials, email_not_confirmed, …). The UI
-      // displays the code, not the raw message.
-      throw new AuthError(error.code ?? 'invalid_credentials', 'No se pudo iniciar sesión.');
+    this.storage.setItem(
+      PKCE_STORAGE_KEY,
+      JSON.stringify({ state, verifier } satisfies PendingAuthorization),
+    );
+
+    const url = new URL(`${this.authority}/connect/authorize`);
+    url.search = new URLSearchParams({
+      client_id: this.clientId,
+      response_type: 'code',
+      scope: SCOPE,
+      redirect_uri: this.redirectUri,
+      state,
+      code_challenge: challenge,
+      code_challenge_method: 'S256',
+    }).toString();
+
+    this.navigate(url.toString());
+  }
+
+  async signInWithToken(token: string): Promise<void> {
+    const trimmed = token.trim();
+
+    if (trimmed === '') {
+      throw new AuthError('validation_failed', 'El token no puede estar vacío.');
     }
+
+    this.clearTokens();
+    this.clearPendingAuthorization();
+    this.accessToken = trimmed;
   }
 
   async signOut(): Promise<void> {
-    await this.client.auth.signOut();
+    const idToken = this.idToken;
+    this.clearTokens();
+    this.clearPendingAuthorization();
+
+    if (idToken === null) {
+      this.navigate('/login');
+      return;
+    }
+
+    const url = new URL(`${this.authority}/connect/logout`);
+    url.searchParams.set('id_token_hint', idToken);
+    url.searchParams.set('post_logout_redirect_uri', new URL(this.redirectUri).origin + '/login');
+    this.navigate(url.toString());
   }
 
   async getAccessToken(): Promise<string | null> {
-    const { data, error } = await this.client.auth.getSession();
+    if (this.accessToken !== null && !this.accessTokenExpiresAtSoon()) {
+      return this.accessToken;
+    }
 
-    return error ? null : (data.session?.access_token ?? null);
+    if (this.refreshToken === null) {
+      return null;
+    }
+
+    return this.refresh();
   }
 
-  async completeAuthRedirect(url: string): Promise<void> {
+  async completeAuthRedirect(url: string): Promise<boolean> {
     const parsed = new URL(url);
+    const callbackPath = new URL(this.redirectUri).pathname;
 
-    // A link that failed at the provider says so in the fragment (and sometimes in the query, as
-    // staging showed); report the provider's code so the screen can tell "expired" from "already used".
-    const fragmentParams = new URLSearchParams(parsed.hash.replace(/^#/, ''));
-    const providerError = fragmentParams.get('error_code') ?? parsed.searchParams.get('error_code');
-
-    if (providerError) {
-      throw new AuthError(providerError, 'El enlace no es válido o ha caducado.');
+    if (parsed.pathname !== callbackPath) {
+      return false;
     }
 
-    // The normal path: the implicit flow hands the tokens in the fragment, which any tab can adopt —
-    // that is the whole reason this client uses it (see the class comment).
-    const accessToken = fragmentParams.get('access_token');
-    const refreshToken = fragmentParams.get('refresh_token');
-
-    if (accessToken && refreshToken) {
-      const { error } = await this.client.auth.setSession({
-        access_token: accessToken,
-        refresh_token: refreshToken,
-      });
-
-      if (error) {
-        throw new AuthError(error.code ?? 'auth_link_invalid', 'El enlace no es válido o ha caducado.');
-      }
-
-      return;
-    }
-
-    // Fallback for a project configured for PKCE: exchange the code. It needs the verifier of the tab
-    // that asked for the link, which is why this is not the primary path.
+    const error = parsed.searchParams.get('error');
     const code = parsed.searchParams.get('code');
+    const state = parsed.searchParams.get('state');
 
-    if (code) {
-      const { error } = await this.client.auth.exchangeCodeForSession(code);
+    if (error === null && code === null) {
+      return false;
+    }
 
-      if (error) {
-        throw new AuthError(error.code ?? 'auth_link_invalid', 'El enlace no es válido o ha caducado.');
+    const pending = this.readPendingAuthorization();
+
+    if (error !== null) {
+      this.clearPendingAuthorization();
+      throw new AuthError(error, 'El proveedor de identidad rechazó el inicio de sesión.');
+    }
+
+    if (code === null) {
+      this.clearPendingAuthorization();
+      throw new AuthError('auth_code_missing', 'El proveedor no devolvió el código de autorización.');
+    }
+
+    if (pending === null) {
+      this.clearPendingAuthorization();
+      throw new AuthError('auth_state_missing', 'No se encontró el estado del inicio de sesión.');
+    }
+
+    if (state === null || state !== pending.state) {
+      this.clearPendingAuthorization();
+      throw new AuthError('auth_state_mismatch', 'El estado del inicio de sesión no coincide.');
+    }
+
+    let response: Response;
+
+    try {
+      response = await this.fetchImpl(`${this.authority}/connect/token`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+        body: new URLSearchParams({
+          grant_type: 'authorization_code',
+          code,
+          redirect_uri: this.redirectUri,
+          client_id: this.clientId,
+          code_verifier: pending.verifier,
+        }),
+      });
+    } catch {
+      this.clearPendingAuthorization();
+      throw new AuthError('token_exchange_failed', 'No se pudo contactar al proveedor de identidad.');
+    }
+    const tokens = await readTokenResponse(response);
+
+    this.storeTokens(tokens);
+    this.clearPendingAuthorization();
+
+    try {
+      await this.loadUserInfo();
+    } catch (failure) {
+      this.clearTokens();
+      throw failure;
+    }
+
+    return true;
+  }
+
+  async getUserInfo(): Promise<OidcUserInfo | null> {
+    return this.userInfo;
+  }
+
+  private async refresh(): Promise<string | null> {
+    let response: Response;
+
+    try {
+      response = await this.fetchImpl(`${this.authority}/connect/token`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+        body: new URLSearchParams({
+          grant_type: 'refresh_token',
+          refresh_token: this.refreshToken!,
+          client_id: this.clientId,
+        }),
+      });
+    } catch {
+      this.clearTokens();
+      return null;
+    }
+
+    if (!response.ok) {
+      this.clearTokens();
+      return null;
+    }
+
+    try {
+      const tokens = await response.json() as TokenResponse;
+
+      if (typeof tokens.access_token !== 'string' || tokens.access_token === '') {
+        this.clearTokens();
+        return null;
       }
 
+      this.storeTokens(tokens);
+      return this.accessToken;
+    } catch {
+      this.clearTokens();
+      return null;
+    }
+  }
+
+  private async loadUserInfo(): Promise<void> {
+    if (this.accessToken === null) {
+      this.userInfo = null;
       return;
     }
 
-    throw new AuthError('auth_link_invalid', 'El enlace no es válido o ha caducado.');
+    let response: Response;
+
+    try {
+      response = await this.fetchImpl(`${this.authority}/connect/userinfo`, {
+        headers: {
+          Accept: 'application/json',
+          Authorization: `Bearer ${this.accessToken}`,
+        },
+      });
+    } catch {
+      throw new AuthError('userinfo_failed', 'No se pudo contactar al proveedor de identidad.');
+    }
+
+    if (!response.ok) {
+      throw new AuthError('userinfo_failed', 'No se pudo leer el perfil del proveedor.');
+    }
+
+    this.userInfo = await response.json() as OidcUserInfo;
   }
 
-  async setPassword(password: string): Promise<void> {
-    const { error } = await this.client.auth.updateUser({ password });
+  private storeTokens(tokens: TokenResponse): void {
+    if (typeof tokens.access_token === 'string' && tokens.access_token !== '') {
+      this.accessToken = tokens.access_token;
+      this.accessTokenExpiresAt = Date.now() + (tokens.expires_in ?? 600) * 1000;
+    }
 
-    if (error) {
-      throw new AuthError(error.code ?? 'password_not_set', 'No se pudo establecer la contraseña.');
+    if (typeof tokens.id_token === 'string' && tokens.id_token !== '') {
+      this.idToken = tokens.id_token;
+    }
+
+    if (typeof tokens.refresh_token === 'string' && tokens.refresh_token !== '') {
+      this.refreshToken = tokens.refresh_token;
     }
   }
 
-  async requestPasswordReset(email: string, redirectTo: string): Promise<void> {
-    const { error } = await this.client.auth.resetPasswordForEmail(email, { redirectTo });
+  private accessTokenExpiresAtSoon(): boolean {
+    return this.accessTokenExpiresAt !== null && Date.now() >= this.accessTokenExpiresAt - 30_000;
+  }
 
-    if (error) {
-      // A rate limit or a provider outage is worth reporting; "unknown address" is not, because
-      // Supabase does not tell us either and the screen must not become an account oracle.
-      throw new AuthError(error.code ?? 'reset_not_sent', 'No se pudo enviar el enlace de recuperación.');
+  private clearTokens(): void {
+    this.accessToken = null;
+    this.accessTokenExpiresAt = null;
+    this.idToken = null;
+    this.refreshToken = null;
+    this.userInfo = null;
+  }
+
+  private clearPendingAuthorization(): void {
+    this.storage.removeItem(PKCE_STORAGE_KEY);
+  }
+
+  private readPendingAuthorization(): PendingAuthorization | null {
+    const raw = this.storage.getItem(PKCE_STORAGE_KEY);
+
+    if (raw === null) {
+      return null;
     }
+
+    try {
+      const parsed = JSON.parse(raw) as Partial<PendingAuthorization>;
+
+      if (
+        typeof parsed.state === 'string'
+        && typeof parsed.verifier === 'string'
+      ) {
+        return { state: parsed.state, verifier: parsed.verifier };
+      }
+    } catch {
+      // Fall through: an unreadable transaction is treated as missing.
+    }
+
+    return null;
   }
 }
 
 /**
- * Used when no Supabase project is configured (the state of this repository until T18).
- *
- * It fails closed: email/password sign-in is refused with `auth_not_configured`. The development
- * token path exists so the SPA can be exercised against a real API with a token minted elsewhere;
- * that token still has to pass the API's signature, issuer, audience and account checks.
+ * Used when no OIDC client is configured. It fails closed: sign-in is refused with
+ * `auth_not_configured`. The development token path remains available so the SPA can be exercised
+ * against a real API with a token minted elsewhere.
  */
 export class UnconfiguredAuthClient implements AuthClient {
   readonly isConfigured = false;
@@ -167,7 +361,8 @@ export class UnconfiguredAuthClient implements AuthClient {
   async signIn(): Promise<void> {
     throw new AuthError(
       'auth_not_configured',
-      'La autenticación no está configurada. Defina VITE_SUPABASE_URL y VITE_SUPABASE_ANON_KEY.',
+      'La autenticación no está configurada. Defina VITE_OIDC_AUTHORITY, '
+        + 'VITE_OIDC_CLIENT_ID y VITE_OIDC_REDIRECT_URI.',
     );
   }
 
@@ -187,35 +382,63 @@ export class UnconfiguredAuthClient implements AuthClient {
     return this.token;
   }
 
-  async completeAuthRedirect(_url: string): Promise<void> {
-    throw new AuthError(
-      'auth_not_configured',
-      'La autenticación no está configurada, así que no hay enlace que completar.',
-    );
+  async completeAuthRedirect(_url: string): Promise<boolean> {
+    return false;
   }
 
-  async setPassword(_password: string): Promise<void> {
-    throw new AuthError(
-      'auth_not_configured',
-      'La autenticación no está configurada, así que no se puede establecer una contraseña.',
-    );
-  }
-
-  async requestPasswordReset(_email: string, _redirectTo: string): Promise<void> {
-    throw new AuthError(
-      'auth_not_configured',
-      'La autenticación no está configurada, así que no se puede enviar ningún enlace.',
-    );
+  async getUserInfo(): Promise<OidcUserInfo | null> {
+    return null;
   }
 }
 
 export function createAuthClient(env: ImportMetaEnv = import.meta.env): AuthClient {
-  const url = env.VITE_SUPABASE_URL?.trim();
-  const anonKey = env.VITE_SUPABASE_ANON_KEY?.trim();
+  const authority = env.VITE_OIDC_AUTHORITY?.trim();
+  const clientId = env.VITE_OIDC_CLIENT_ID?.trim();
+  const redirectUri = env.VITE_OIDC_REDIRECT_URI?.trim();
 
-  if (url && anonKey) {
-    return new SupabaseAuthClient(url, anonKey);
+  if (authority && clientId && redirectUri) {
+    return new OidcAuthClient({ authority, clientId, redirectUri });
   }
 
   return new UnconfiguredAuthClient();
+}
+
+function randomBase64Url(byteCount: number): string {
+  const bytes = new Uint8Array(byteCount);
+  globalThis.crypto.getRandomValues(bytes);
+  return base64Url(bytes);
+}
+
+async function sha256Base64Url(value: string): Promise<string> {
+  const digest = await globalThis.crypto.subtle.digest(
+    'SHA-256',
+    new TextEncoder().encode(value),
+  );
+  return base64Url(new Uint8Array(digest));
+}
+
+function base64Url(bytes: Uint8Array): string {
+  let binary = '';
+
+  for (const byte of bytes) {
+    binary += String.fromCharCode(byte);
+  }
+
+  return btoa(binary).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+}
+
+async function readTokenResponse(response: Response): Promise<TokenResponse> {
+  let payload: TokenResponse;
+
+  try {
+    payload = await response.json() as TokenResponse;
+  } catch {
+    throw new AuthError('token_exchange_failed', 'La respuesta del proveedor no es válida.');
+  }
+
+  if (!response.ok || typeof payload.access_token !== 'string' || payload.access_token === '') {
+    throw new AuthError(payload.error ?? 'token_exchange_failed', 'No se pudo completar el inicio de sesión.');
+  }
+
+  return payload;
 }

@@ -14,7 +14,7 @@
   <!--
     Clean Architecture (constitution Art. IV.2) — status of enforcement, stated accurately:
 
-    The TARGET is that a `.Domain` project references no framework, no EF Core and no Supabase SDK.
+    The TARGET is that a `.Domain` project references no framework, no EF Core and no identity-provider SDK.
     As of this build there are NO Domain projects, so that per-layer rule has nothing to enforce yet.
 
     What the build does enforce is the project graph: tests/Convenciones.ArchitectureTests checks

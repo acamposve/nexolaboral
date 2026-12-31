@@ -1,4 +1,4 @@
-import type { AuthClient } from '../lib/auth';
+import type { AuthClient, OidcUserInfo } from '../lib/auth';
 import { AuthError, ApiError } from '../lib/errors';
 import type {
   AgreementDetail,
@@ -321,16 +321,12 @@ export class FakeAuth implements AuthClient {
   readonly isConfigured: boolean;
   token: string | null;
   signInError: AuthError | null;
-  signedInWith: { email: string; password: string } | null = null;
-
-  /** Invitation and recovery flow (#146b). Recorded so a test can assert what the screen asked for. */
+  signInCalls = 0;
+  callbackConsumed = false;
   redirectCalls: string[] = [];
-  setPasswordCalls: string[] = [];
-  resetCalls: Array<{ email: string; redirectTo: string }> = [];
   redirectError: AuthError | null = null;
-  setPasswordError: AuthError | null = null;
-  resetError: AuthError | null = null;
   signOutCalls = 0;
+  userInfo: OidcUserInfo | null = null;
 
   constructor(
     options: {
@@ -344,13 +340,12 @@ export class FakeAuth implements AuthClient {
     this.signInError = options.signInError ?? null;
   }
 
-  async signIn(email: string, password: string): Promise<void> {
+  async signIn(): Promise<void> {
     if (this.signInError) {
       throw this.signInError;
     }
 
-    this.signedInWith = { email, password };
-    this.token = 'fake-token';
+    this.signInCalls += 1;
   }
 
   async signInWithToken(token: string): Promise<void> {
@@ -370,29 +365,22 @@ export class FakeAuth implements AuthClient {
     return this.token;
   }
 
-  async completeAuthRedirect(url: string): Promise<void> {
+  async completeAuthRedirect(url: string): Promise<boolean> {
     if (this.redirectError) {
       throw this.redirectError;
     }
 
     this.redirectCalls.push(url);
-    this.token = 'fake-token';
-  }
-
-  async setPassword(password: string): Promise<void> {
-    if (this.setPasswordError) {
-      throw this.setPasswordError;
+    if (this.callbackConsumed) {
+      this.token = 'fake-token';
+      return true;
     }
 
-    this.setPasswordCalls.push(password);
+    return false;
   }
 
-  async requestPasswordReset(email: string, redirectTo: string): Promise<void> {
-    if (this.resetError) {
-      throw this.resetError;
-    }
-
-    this.resetCalls.push({ email, redirectTo });
+  async getUserInfo(): Promise<OidcUserInfo | null> {
+    return this.userInfo;
   }
 }
 

@@ -42,7 +42,8 @@ public static class ErrorCodes
     public const string ProvisioningFailed = "provisioning_failed";
 
     /// <summary>
-    /// Invitations are not configured in this deployment (no Supabase Admin API credentials). Distinct
+    /// Invitations are not configured in this deployment (the platform OIDC provider exposes no
+    /// user-provisioning API yet). Distinct
     /// from <see cref="IdentityProviderUnavailable"/>: retrying will not help.
     /// </summary>
     public const string IdentityNotConfigured = "identity_not_configured";

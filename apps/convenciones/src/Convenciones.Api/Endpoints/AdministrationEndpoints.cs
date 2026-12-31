@@ -18,7 +18,7 @@ namespace Convenciones.Api.Endpoints;
 /// </para>
 /// <para>
 /// There is no password field anywhere in this file, and a test greps the response schema to prove it
-/// (T13 AC 5). Credentials belong to Supabase Auth; the database has no column for them.
+/// (T13 AC 5). Credentials belong to the platform OIDC provider; the database has no column for them.
 /// </para>
 /// </remarks>
 public static class AdministrationEndpoints
@@ -158,7 +158,7 @@ public static class AdministrationEndpoints
                 "/users"));
 
     /// <summary>
-    /// Provisions a user through a Supabase Auth invitation (#146a, ADR-030).
+    /// Provisions a user through the identity provider's invitation API (#146a, ADR-030).
     /// </summary>
     /// <remarks>
     /// No password is accepted, generated or returned: the user sets it in the application after opening
@@ -170,27 +170,18 @@ public static class AdministrationEndpoints
         InviteUserRequest request,
         InviteUserHandler handler,
         ISessionAccessor accessor,
-        IConfiguration configuration,
         ILoggerFactory loggerFactory,
         CancellationToken cancellationToken) =>
         WithSession(
             accessor,
             async session =>
             {
-                var siteUrl = configuration["Supabase:SiteUrl"]?.TrimEnd('/');
-
-                if (string.IsNullOrWhiteSpace(siteUrl))
-                {
-                    return NotConfigured(
-                        "Set Supabase:SiteUrl so the invitation can return to the application.");
-                }
-
                 var result = await handler
                     .HandleAsync(
                         request,
                         session.UserId,
                         session.CompanyId,
-                        $"{siteUrl}/auth/set-password",
+                        redirectTo: string.Empty,
                         cancellationToken)
                     .ConfigureAwait(false);
 

@@ -7,7 +7,7 @@
     structural verification and both test suites, then rebuilds to prove the schema is
     reproducible.
 
-    No Supabase CLI is required and no Supabase project is touched. The container uses trust
+    No external provider CLI is required and no hosted project is touched. The container uses trust
     authentication on a throwaway database, so no password, token or connection string appears in
     this script or in source control.
 

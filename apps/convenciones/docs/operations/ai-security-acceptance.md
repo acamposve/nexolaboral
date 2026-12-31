@@ -43,7 +43,7 @@ verification, so the #178 actor-detach path did not surface a `restrict_violatio
 ## 1. Trust boundaries
 
 ```
-Browser ──HTTPS/JWT──> API (tenant + capability checks) ──store──> Supabase/Postgres (RLS)
+Browser ──HTTPS/JWT──> API (tenant + capability checks) ──store──> PostgreSQL (RLS)
                                      │
                                      └── job row ──> Worker (worker role) ──> Azure Document
                                                                               Intelligence + Foundry

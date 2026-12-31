@@ -38,7 +38,7 @@ for scope, for approving a production restore, and for any decision this runbook
 |---|---|---|
 | P1 and the operator is unavailable or out of depth | Product Owner | The private operations channel |
 | Any restore into a production database; any destructive action | Product Owner (explicit approval before acting) | The private operations channel, with the plan and the isolated restore result |
-| Supabase incident, paused project or pooler failure beyond the first hour | Supabase support | Provider console / support ticket, quoting the project ref, the affected timestamp and `/health/ready` |
+| Platform PostgreSQL/OIDC incident beyond the first hour | Platform team / database provider | Provider console or support ticket, quoting the affected service, timestamp and `${CONVENCIONES_PUBLIC_BASE_URL}/api/health/ready` |
 | Azure AI Foundry or Document Intelligence `5xx`/quota problems beyond the worker window | Azure support | Provider portal, quoting resource ids, deployment name and the `error_code` counts |
 | Suspected credential exposure (log, screenshot, commit, device loss) | Product Owner, and rotate immediately | §7 — do not wait for the scheduled date |
 | Security or data-protection concern (cross-tenant read, personal data in an unexpected place) | Product Owner | The private operations channel; do not paste the data itself |
@@ -58,7 +58,7 @@ Owner by whatever channel the team already uses", and that gap is visible rather
 | `processing.queue.oldest_age_seconds`, `processing.queue.depth` | OpenTelemetry `Convenciones.Operations` | oldest age below threshold, depth small | age growing, depth growing |
 | `processing.worker.heartbeat_age_seconds`, `processing.worker.heartbeat_present` | same | present and current | `0`/absent or age above threshold |
 | `processing.operations.sample_failures` | same | 0 | increasing: the sampler cannot read the database |
-| Deploy outcome | `.github/workflows/deploy.yml` run | green | red, or green with a failing `/health/ready` wait |
+| Deploy outcome | `.github/workflows/convenciones-deploy.yml` run | green | red, or green with a failing `/health/ready` wait |
 
 ### 2.1 Reaching `/health/ops`
 
@@ -69,7 +69,7 @@ scheduled probe in [`.github/workflows/ops-probe.yml`](../../.github/workflows/o
 
 ```bash
 ssh <user>@<ip> 'curl -fsS http://127.0.0.1:8081/health/ops'
-curl -sS -o /dev/null -w '%{http_code}\n' https://138-197-15-40.sslip.io/health/ops   # expect 404
+curl -sS -o /dev/null -w '%{http_code}\n' ${CONVENCIONES_PUBLIC_BASE_URL}/health/ops   # expect 404
 ```
 
 If the loopback call is refused, the running stack predates the port mapping (redeploy) or the mapping was
@@ -111,18 +111,18 @@ not to do. The SQL above is the shared diagnostic kit.
 | Step | Action |
 |---|---|
 | See | `/health/ready` 503; `/health/ops` overall `Unhealthy` with `database` failing; API 5xx on every write; `processing.operations.sample_failures` climbing; the worker logs connection errors |
-| 1 | Confirm from the droplet that the API is up but the database is not: `curl -fsS https://138-197-15-40.sslip.io/health/ready` answers 503 while `docker compose ps` shows the containers healthy. (Caddy answers on 80/443 by host name, so a plain `http://127.0.0.1/...` probe is not reliable; use the sslip name or an in-network probe from §2.1) |
-| 2 | Check the Supabase project: dashboard status, **project paused**, connection-pooler incidents, billing/plan state. This is the provider's console, not the repository |
-| 3 | Check credentials and network: `docker compose exec -T api printenv` shows the `Database__*` parts present (names only — never print a value); the pooler host/port come from `SUPABASE_DB_HOST` |
+| 1 | Confirm from the droplet that the API is up but the database is not: `curl -fsS ${CONVENCIONES_PUBLIC_BASE_URL}/api/health/ready` answers 503 while `docker compose ps` shows the containers healthy. (The platform edge answers on 80/443, so a plain `http://127.0.0.1/...` probe is not reliable; use the public base or an in-network probe from §2.1) |
+| 2 | Check the platform PostgreSQL (or dedicated container): dashboard/container status, connection limits, disk, and provider incidents. This is the provider's console, not the repository |
+| 3 | Check credentials and network: `docker compose exec -T api printenv` shows the `Database__*` parts present (names only — never print a value); the host/port come from `CONVENCIONES_DB_HOST`/`CONVENCIONES_DB_PORT` |
 | 4 | If the provider reports an incident: **contain** — stop ingestion (`Worker__Enabled=false`, worker stays disabled), publish a status note, wait. Do not restart-loop the API |
 | 5 | If the data is lost or corrupted: open a P1, freeze writes, **ask the Product Owner before any restore into a production database** |
 | 6 | Restore path: follow [P1-007 §4](p1-007-backup-restore.md#4-restore-runbook) into an **isolated** target first, run `check`, then cut over deliberately. The measured drill figures are in [restore-drill.md](restore-drill.md) |
 | Verify | `/health/ready` 200; sign in; open one document and read its text; one write (create an agreement) succeeds |
-| Escalate | Product Owner (approval to restore); Supabase support with the project ref and timestamps |
+| Escalate | Product Owner (approval to restore); platform/database provider with the affected service and timestamps |
 
 **Do not** point `Convenciones.Backup restore` at the production database to "try again": it refuses a
 non-empty target by design, and a production restore is a destructive, approval-gated action.
-**Do not** assume Supabase PITR is enabled — it has never been verified in the console
+**Do not** assume platform PITR is enabled — it has never been verified
 ([P1-007 §1](p1-007-backup-restore.md)).
 
 ### 3.2 Worker stale or stopped
@@ -176,9 +176,9 @@ outage: the budget is the control that stops a retry storm from becoming an invo
 
 | Step | Action |
 |---|---|
-| See | `deploy.yml` red; or green with the `/health/ready` wait failing; the SPA loads but `/api/*` errors; the migrator exited non-zero |
+| See | `convenciones-deploy.yml` red; or green with the `/health/ready` wait failing; the SPA loads but `/api/*` errors; the migrator exited non-zero |
 | 1 | Read the failing step. A migrator failure aborted before `up -d`, so the old stack is still running — the site is usually **not** down |
-| 2 | Automatic rollback already restored the previous `.env` and started the previous images. Confirm it did: `docker compose ps`, `curl -fsS https://138-197-15-40.sslip.io/health/ready`, `curl -I https://138-197-15-40.sslip.io/` |
+| 2 | Automatic rollback already restored the previous `.env` and started the previous images. Confirm it did: `docker compose ps`, `curl -fsS ${CONVENCIONES_PUBLIC_BASE_URL}/api/health/ready`, `curl -I ${CONVENCIONES_PUBLIC_BASE_URL}/` |
 | 3 | If the workflow did not roll back, do it by hand (§4) |
 | 4 | Diagnose without touching the running stack: `docker compose logs --tail=200 api worker`, and compare the failing migration with `public.schema_migration` |
 | 5 | Do not re-dispatch the same deploy until the cause is identified; a second failure extends the window |
@@ -188,7 +188,7 @@ outage: the budget is the control that stops a retry storm from becoming an invo
 ## 4. Rollback
 
 Automatic: the deploy workflow restores the previous `.env` and brings the previous images back up when a
-step fails ([deployment.md §3](deployment.md#3-deployment-flow-githubworkflowsdeployyml)).
+step fails ([deployment.md §3](deployment.md#3-deployment-flow-githubworkflowsconvenciones-deployyml)).
 
 Manual rollback, on the droplet:
 
@@ -197,12 +197,11 @@ ssh <user>@<ip>
 cd /opt/convenciones
 cp .env.previous .env        # the previous commit's images
 docker compose up -d --remove-orphans
-curl -fsS https://138-197-15-40.sslip.io/health/ready
+curl -fsS ${CONVENCIONES_PUBLIC_BASE_URL}/api/health/ready
 ```
 
 (The last line is the documented rollback verification from [deployment.md §6](deployment.md#6-rollback),
-with the address changed to the HTTPS name: Caddy answers by host name, so the `http://127.0.0.1/...` form
-in that section only reflects the HTTP era it was written in.)
+using the public base served by the platform edge.)
 
 Then verify as in §3.5. The previous images stay on the droplet until `docker image prune`.
 
@@ -256,14 +255,14 @@ stricter.
 
 | # | Credential | Where it lives | Used by | Proposed interval | Rotation outline | Verification after rotation | Blast radius if leaked |
 |---|---|---|---|---|---|---|---|
-| 1 | `SSH_PRIVATE_KEY` (deploy key) and `SSH_KNOWN_HOSTS` | GitHub Environment `staging` secrets | `deploy.yml` | 90 days, and on any personnel change | Generate a new key pair offline; append the public key to the droplet's `authorized_keys`; update both secrets; dispatch a deploy; then remove the old public key | Deploy run green; `deploy` user can still SSH; old key refused | Shell on the droplet as the deploy user; full `.env` (database and service keys) |
-| 2 | Supabase database password (`SUPABASE_DB_PASSWORD`) | GitHub secret | API and migrator | 90 days, and on suspicion | Reset the database password in the Supabase dashboard; update the secret; dispatch a deploy so `.env` is rewritten | `/health/ready` 200; one authenticated read; migrator can still connect | Full database access: every tenant's data |
-| 3 | Supabase secret key (`SUPABASE_SECRET_KEY`, `service_role`-class) | GitHub secret | API Storage access | 90 days, and on suspicion | Create a new secret key in Supabase, update the secret, deploy, verify an upload and a download, then revoke the old key | Upload + download + delete of a test document; no 403 in API logs | Object-storage access for every tenant, bypassing storage RLS |
+| 1 | `SSH_PRIVATE_KEY` (deploy key) and `SSH_KNOWN_HOSTS` | GitHub Environment `staging` secrets | `convenciones-deploy.yml` | 90 days, and on any personnel change | Generate a new key pair offline; append the public key to the droplet's `authorized_keys`; update both secrets; dispatch a deploy; then remove the old public key | Deploy run green; `deploy` user can still SSH; old key refused | Shell on the droplet as the deploy user; full `.env` (database and service keys) |
+| 2 | Convenciones database password (`CONVENCIONES_DB_PASSWORD`) | GitHub secret | API, worker and migrator | 90 days, and on suspicion | Rotate the role password in PostgreSQL; update the secret; dispatch a deploy so `.env` is rewritten | `/api/health/ready` 200; one authenticated read; migrator can still connect | Full database access: every tenant's data |
+| 3 | Staging OIDC user passwords (`STAGING_OIDC_USER_A_PASSWORD`, `STAGING_OIDC_USER_B_PASSWORD`, `STAGING_OIDC_SMOKE_PASSWORD`) | GitHub secrets | Staging exercise and smoke scripts only | 90 days, and on suspicion | Rotate the users in the platform OIDC provider; update the secrets | The exercise/smoke login succeeds; no token or password in logs | Synthetic staging tenant access only |
 | 4 | Azure AI Foundry key (`AzureAi__ApiKey`) | GitHub secret | Worker classification | 90 days or provider policy; immediately on a `401/403` surge | Regenerate the secondary key in the Azure portal, update the secret, deploy, exercise one classification, then regenerate the primary | One run reaches `Completed` with usage rows; no `401/403` codes | Inference spend on the resource; no tenant data (prompts only) |
 | 5 | Azure Document Intelligence key (`DocumentIntelligence__ApiKey`) | GitHub secret | Worker extraction | 90 days or provider policy | Same two-key procedure as #4 | One document extraction completes; no `401/403` codes | Extraction spend on the resource |
-| 6 | Supabase publishable/anon key (`SUPABASE_PUBLISHABLE_KEY`) | GitHub **variable** (not a secret) | Browser client | Only with a JWT-secret rotation, or on suspicion | Tied to the project's JWT signing secret: rotating it signs every user out | All clients reload and sign in again; no stale-token 401 storm | No data by itself; RLS is the guard |
+| 6 | Platform OIDC signing key | Platform provider key store | Platform provider (issuer) | Provider policy, and on suspicion | Platform-owned rotation; no Convenciones credential to change | All clients reload and sign in again; no stale-token 401 storm | Forged platform tokens |
 | 7 | GitHub Actions `GITHUB_TOKEN` and GHCR login | issued per run | CI and deploy | not applicable (minutes) | — | — | — |
-| 8 | TLS certificate (Caddy / Let's Encrypt) | `caddy_data` volume | edge | automatic | Renewed by Caddy | `openssl s_client` expiry date; HTTPS 200 | — |
+| 8 | TLS certificate | Shared platform-edge volume | platform edge | automatic | Renewed by the platform edge | `openssl s_client` expiry date; HTTPS 200 | — |
 | 9 | Legacy MySQL credentials (T16, sets A–D) | decommissioned | — | not applicable | The servers no longer exist; rotation does not apply ([owner sign-offs §3](owner-signoffs.md#3-already-decided-for-context)) | — | Archived analysis only |
 
 Rules that apply to every row:
@@ -280,7 +279,7 @@ Rules that apply to every row:
 
 ## 8. Logging and data handling
 
-- No log line may contain a token, a password, a `service_role`-class key or a connection string with a
+- No log line may contain a token, a password or a connection string with a
   password. The deployment assembles the connection string inside the process
   (`NpgsqlConnectionStringBuilder`), so an env-file quoting mistake cannot put the password into a log
   ([deployment.md §2](deployment.md#2-configuration)).
@@ -324,34 +323,32 @@ When in doubt, the answer is no: ask the Product Owner before uploading, and nev
 | Rotation intervals and provider plan (support tiers) | **ratified 2026-11-29:** §7 intervals and order approved; nothing has been rotated yet | [sign-off #8, decided](owner-signoffs.md) |
 | Release smoke test | **implemented and exercised (slice B):** [smoke-test.md](smoke-test.md); dispatched green repeatedly, last on 2026-11-29 | — |
 
-## 10. Identity provider settings for self-service on-boarding (ADR-030)
+## 10. Platform OIDC onboarding and password ownership (ADR-030)
 
-Apply this section **when ADR-030 is implemented** ([decisions](../architecture/decisions.md)), before the
-feature is released to end users. Until then users are created in the Supabase dashboard and provisioned
-through `/admin/users`, as §4.1 of
-[deployment](deployment.md#41-onboarding-a-user-with-the-supabase-invitation-flow) describes.
+The platform OIDC provider owns credentials, password reset and invitations. Convenciones no longer
+offers `/auth/set-password`, invitation or recovery screens; the `/users/invitations` API remains in
+the code but returns `503 identity_not_configured` until the platform exposes a user-provisioning admin
+API.
+
+Platform-side settings for the SPA client:
 
 | Setting | Where | Value |
 |---|---|---|
-| `Site URL` | Authentication → URL Configuration | `https://138-197-15-40.sslip.io` |
-| `Redirect URLs` | Authentication → URL Configuration | must contain `https://138-197-15-40.sslip.io/auth/set-password` |
-| Minimum password length | Authentication → Providers → Email | **12**, with no composition rules (NIST SP 800-63B) |
-| Invitation template | Authentication → Email Templates → Invite | Spanish subject and body; keep `{{ .ConfirmationURL }}` intact |
+| Public client id | Platform OIDC client registration | `CONVENCIONES_OIDC_CLIENT_ID` |
+| Redirect URI | Platform OIDC client registration | `<public-base>/auth/callback`, configured as `CONVENCIONES_OIDC_REDIRECT_URI` |
+| Post-logout redirect URI | Platform OIDC client registration | `<public-base>/login` |
+| Scopes | Platform OIDC client permissions | `openid profile email roles offline_access` |
 
-**Order matters.** The redirect allow-list comes first: an invitation whose redirect is not allow-listed is
-rejected when the person opens it, and the failure looks like a broken link rather than a configuration
-mistake.
+Onboarding order:
 
-**Verify before announcing it**, with a mailbox you control:
+1. Provision the user in the platform OIDC provider and capture the `sub` and email.
+2. Create the local account through `/admin/users` (or a one-time SQL insert for the first
+   administrator) with that `sub` as the account id.
+3. Ask the person to sign in at `/login`; the provider login page handles the password.
 
-1. Invite that address from `/admin/users`; the email arrives in Spanish.
-2. Open the link: it lands on `/auth/set-password`, not on `/login`.
-3. Set a 12-character password; the screen confirms and signs that temporary session out.
-4. Sign in at `/login` with the new password and check that the account opens its company's documents.
-5. Ask a second person to open the same link: it must be rejected as already used.
-
-**Known limit.** The built-in Supabase SMTP sends only a few messages per hour. That is fine for onboarding
-one or two people and is not suitable for a bulk import; a bulk path needs a provider decision first.
+Do not configure invitation templates, password length or SMTP in Convenciones: those belong to the
+platform provider. Do not promise self-service onboarding until the platform exposes the provisioning
+API. The previous hosted invitation flow is retired.
 
 ## 11. Host trust boundary, and the risk accepted on it
 

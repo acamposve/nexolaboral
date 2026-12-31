@@ -17,15 +17,13 @@ namespace Convenciones.IntegrationTests;
 /// the password, and nothing in the path accepts, generates or returns a credential.
 /// </summary>
 /// <remarks>
-/// Every case runs against a stubbed provider, so no test reaches a real Supabase project. The
+/// Every case runs against a stubbed provider, so no test reaches a real identity provider. The
 /// interesting ones are the failures: a compensating delete that runs, one that does not, and a provider
 /// that already has the email.
 /// </remarks>
 [Collection(IdentityCollection.Name)]
 public sealed class UserInvitationTests(IdentityFixture fixture)
 {
-    private const string SiteUrl = "https://invitations.test";
-
     // From IdentityFixture: an administrator of the first company, with user.manage.
     private static readonly Guid InviterId = new("a1000000-0000-0000-0000-000000000001");
     private static readonly Guid InviterCompany = new("a2000000-0000-0000-0000-000000000001");
@@ -60,7 +58,6 @@ public sealed class UserInvitationTests(IdentityFixture fixture)
         created.User.Roles.ShouldContain("editor");
 
         auth.InvitedEmails.Count.ShouldBe(1);
-        auth.Redirects[0].ShouldBe($"{SiteUrl}/auth/set-password");
     }
 
     [Fact]
@@ -226,10 +223,9 @@ public sealed class UserInvitationTests(IdentityFixture fixture)
     }
 
     [Fact]
-    public async Task Invitation_without_a_site_url_is_not_configured()
+    public async Task Invitation_is_not_configured_without_a_provider_admin_api()
     {
-        var auth = new FakeAuthAdminClient();
-        using var factory = new ApiFactory(fixture.ConnectionString, auth: auth);
+        using var factory = new ApiFactory(fixture.ConnectionString);
         using var client = factory.CreateClient();
         client.DefaultRequestHeaders.Authorization =
             new AuthenticationHeaderValue("Bearer", TestAuth.Token(InviterId));
@@ -247,15 +243,11 @@ public sealed class UserInvitationTests(IdentityFixture fixture)
 
         response.StatusCode.ShouldBe(HttpStatusCode.ServiceUnavailable);
         (await ReadCodeAsync(response)).ShouldBe("identity_not_configured");
-        auth.InvitedEmails.ShouldBeEmpty();
     }
 
     private HttpClient Client(Guid subject, IAuthAdminClient auth)
     {
-        var factory = new ApiFactory(
-            fixture.ConnectionString,
-            auth: auth,
-            settings: new Dictionary<string, string> { ["Supabase:SiteUrl"] = SiteUrl });
+        var factory = new ApiFactory(fixture.ConnectionString, auth: auth);
 
         var client = factory.CreateClient();
         client.DefaultRequestHeaders.Authorization =
@@ -281,8 +273,6 @@ internal sealed class FakeAuthAdminClient : IAuthAdminClient
 {
     public List<string> InvitedEmails { get; } = [];
 
-    public List<string> Redirects { get; } = [];
-
     public List<Guid> Deleted { get; } = [];
 
     public Dictionary<string, Guid> Existing { get; } = new(StringComparer.OrdinalIgnoreCase);
@@ -302,7 +292,6 @@ internal sealed class FakeAuthAdminClient : IAuthAdminClient
         CancellationToken cancellationToken)
     {
         InvitedEmails.Add(email);
-        Redirects.Add(redirectTo);
 
         if (InviteThrowsUnavailable)
         {

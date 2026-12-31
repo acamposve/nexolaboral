@@ -153,8 +153,8 @@ jobs:
       - name: Test
         run: pnpm test
 
-      # Production build plus the bundle scan: the build fails if a service-role key, a database URL
-      # or another server-only marker reaches the browser bundle.
+      # Production build plus the bundle scan: the build fails if a server-only credential marker or
+      # a database URL reaches the browser bundle.
       - name: Build
         run: pnpm build
 

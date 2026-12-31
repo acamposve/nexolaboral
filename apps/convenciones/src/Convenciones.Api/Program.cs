@@ -130,65 +130,22 @@ builder.Services.Configure<FormOptions>(options =>
 });
 
 // ---- Document storage ----------------------------------------------------------------------------
-// The local adapter is a development substitute for Supabase Storage, which is T18 and needs an
-// approved project. Failing fast on a missing root keeps a misconfigured deployment from writing
-// documents somewhere unintended.
-var storageRoot = builder.Configuration["Documents:StorageRoot"];
-
-// One project, one key: the readable names are Supabase:*, and the Documents:* names keep working so an
-// existing deployment does not break on upgrade (#146a). Storage and the Auth Admin API share them.
-var supabaseUrl = builder.Configuration["Supabase:Url"]
-    ?? builder.Configuration["Documents:SupabaseUrl"];
-var supabaseSecretKey = builder.Configuration["Supabase:Key"]
-    ?? builder.Configuration["Documents:SupabaseSecretKey"];
-var supabaseBucket = builder.Configuration["Supabase:Bucket"]
-    ?? builder.Configuration["Documents:Bucket"];
-
-if (!string.IsNullOrWhiteSpace(supabaseUrl)
-    && !string.IsNullOrWhiteSpace(supabaseSecretKey)
-    && !string.IsNullOrWhiteSpace(supabaseBucket))
-{
-    // Production path: the private bucket lives in Supabase Storage and the secret key never
-    // reaches the browser. It is server-side configuration only.
-    builder.Services.AddHttpClient<IDocumentStorage, SupabaseDocumentStorage>(client =>
-    {
-        client.BaseAddress = new Uri($"{supabaseUrl!.TrimEnd('/')}/storage/v1/");
-        client.DefaultRequestHeaders.Add("apikey", supabaseSecretKey);
-        client.DefaultRequestHeaders.Authorization =
-            new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", supabaseSecretKey);
-    });
-}
-else if (!string.IsNullOrWhiteSpace(storageRoot))
-{
-    builder.Services.AddSingleton<IDocumentStorage>(_ => new LocalDocumentStorage(storageRoot));
-}
-else
+// Documents live in a private local directory mounted as a dedicated volume. Failing fast on a
+// missing root keeps a misconfigured deployment from writing documents somewhere unintended.
+var storageRoot = builder.Configuration["Documents:LocalRoot"]
+    ?? builder.Configuration["Documents:StorageRoot"];
+if (string.IsNullOrWhiteSpace(storageRoot))
 {
     throw new InvalidOperationException(
-        "Configure either Supabase:Url + Supabase:Key + Supabase:Bucket (the Documents:* names are still "
-        + "read as a fallback) for Supabase Storage, or Documents:StorageRoot for local development.");
+        "Configure Documents:LocalRoot with the mounted document volume.");
 }
 
+builder.Services.AddSingleton<IDocumentStorage>(_ => new LocalDocumentStorage(storageRoot));
+
 // ---- Identity provider: invitations (ADR-030, #146a) ---------------------------------------------
-// The API creates the identity and the user sets the password in the application. It reuses the project
-// key resolved above: Storage and the Admin API are the same deployment, and adding a second copy of the
-// secret would only create a second thing to rotate.
-if (!string.IsNullOrWhiteSpace(supabaseUrl) && !string.IsNullOrWhiteSpace(supabaseSecretKey))
-{
-    builder.Services.AddHttpClient<IAuthAdminClient, SupabaseAuthAdminClient>(client =>
-    {
-        client.BaseAddress = new Uri($"{supabaseUrl.TrimEnd('/')}/auth/v1/");
-        client.DefaultRequestHeaders.Add("apikey", supabaseSecretKey);
-        client.DefaultRequestHeaders.Authorization =
-            new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", supabaseSecretKey);
-    });
-}
-else
-{
-    // Fail closed and legibly: invitations answer 503 with a code, instead of the process refusing to
-    // start because one optional feature is not configured.
-    builder.Services.AddSingleton<IAuthAdminClient, NullAuthAdminClient>();
-}
+// The platform OIDC provider owns credentials and does not yet expose a user-provisioning admin API.
+// The endpoint stays in place and fails closed with identity_not_configured until that API exists.
+builder.Services.AddSingleton<IAuthAdminClient, NullAuthAdminClient>();
 
 // ---- Legal library ------------------------------------------------------------------------------
 // Statutes are company-independent reference data. The module owns its commands and queries; it

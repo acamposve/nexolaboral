@@ -13,17 +13,19 @@ RUN pnpm install --frozen-lockfile
 
 COPY src/Convenciones.Web/ ./
 
-# Only public values: the publishable key is designed to be visible in the browser. The secret key
-# is never a build argument.
+# Only public values: the OIDC authority, public client id and exact redirect URI. No client secret
+# is ever a build argument.
 ARG VITE_API_BASE_URL=/api
-ARG VITE_SUPABASE_URL
-ARG VITE_SUPABASE_ANON_KEY
+ARG VITE_OIDC_AUTHORITY
+ARG VITE_OIDC_CLIENT_ID
+ARG VITE_OIDC_REDIRECT_URI
 ENV VITE_API_BASE_URL=$VITE_API_BASE_URL \
-    VITE_SUPABASE_URL=$VITE_SUPABASE_URL \
-    VITE_SUPABASE_ANON_KEY=$VITE_SUPABASE_ANON_KEY
+    VITE_OIDC_AUTHORITY=$VITE_OIDC_AUTHORITY \
+    VITE_OIDC_CLIENT_ID=$VITE_OIDC_CLIENT_ID \
+    VITE_OIDC_REDIRECT_URI=$VITE_OIDC_REDIRECT_URI
 
 # `pnpm build` runs tsc, vite build and the bundle scan, so the image cannot be built with a
-# service-role marker in the output.
+# server-only credential marker in the output.
 RUN pnpm build
 
 FROM nginx:1.27-alpine AS final

@@ -2,7 +2,7 @@ namespace Convenciones.Identity;
 
 /// <summary>
 /// Token validation settings. There are two supported modes and no default: a symmetric key for
-/// local development and tests, or a metadata endpoint (Supabase JWKS) for a real deployment.
+/// local development and tests, or a platform OIDC metadata/JWKS endpoint for a real deployment.
 /// </summary>
 /// <remarks>
 /// Startup fails when neither is configured. An API that accepts any token because nobody configured
@@ -24,7 +24,7 @@ public sealed class JwtOptions
     /// </summary>
     public string? SigningKey { get; set; }
 
-    /// <summary>Issuer metadata address (Supabase: <c>/auth/v1/.well-known/jwks.json</c>).</summary>
+    /// <summary>Platform OIDC discovery document (<c>/.well-known/openid-configuration</c>).</summary>
     public string? MetadataAddress { get; set; }
 
     /// <summary>Authority, when the metadata address is discoverable from it.</summary>

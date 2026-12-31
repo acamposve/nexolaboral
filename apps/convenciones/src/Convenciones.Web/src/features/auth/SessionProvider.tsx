@@ -17,7 +17,7 @@ interface SessionContextValue {
   status: SessionStatus;
   me: Me | null;
   error: UiError | null;
-  signIn(email: string, password: string): Promise<void>;
+  signIn(): Promise<void>;
   signInWithToken(token: string): Promise<void>;
   signOut(): Promise<void>;
   clearError(): void;
@@ -29,8 +29,8 @@ const SessionContext = createContext<SessionContextValue | null>(null);
  * Resolves the caller once per page load and keeps the token in memory only.
  *
  * Signing in is not enough: the API resolves the account, company and capabilities itself. A valid
- * Supabase token for an account that has no provisioned profile is reported as unauthorised, with
- * the API's code, rather than being treated as a session.
+ * platform OIDC token for an account that has no provisioned profile is reported as unauthorised,
+ * with the API's code, rather than being treated as a session.
  */
 export function SessionProvider({ children }: { children: ReactNode }) {
   const { auth, api } = useServices();
@@ -39,6 +39,20 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   const [error, setError] = useState<UiError | null>(null);
 
   const loadSession = useCallback(async (): Promise<void> => {
+    try {
+      const completed = await auth.completeAuthRedirect(window.location.href);
+
+      if (completed) {
+        // The code is single-use. Remove it before the API call so a reload cannot replay it.
+        window.history.replaceState({}, '', window.location.pathname);
+      }
+    } catch (failure) {
+      setMe(null);
+      setError(describeError(failure));
+      setStatus('unauthenticated');
+      return;
+    }
+
     const token = await auth.getAccessToken();
 
     if (!token) {
@@ -75,20 +89,20 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   }, [loadSession]);
 
   const signIn = useCallback(
-    async (email: string, password: string): Promise<void> => {
+    async (): Promise<void> => {
       setError(null);
 
       try {
-        await auth.signIn(email, password);
-        await loadSession();
+        // The provider owns credentials and redirects the browser to /connect/authorize. The
+        // callback route completes the exchange when the provider returns.
+        await auth.signIn();
       } catch (failure) {
         setMe(null);
         setError(describeError(failure));
         setStatus('unauthenticated');
-        await auth.signOut();
       }
     },
-    [auth, loadSession],
+    [auth],
   );
 
   const signInWithToken = useCallback(

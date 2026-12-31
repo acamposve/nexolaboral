@@ -1,8 +1,8 @@
 -- =====================================================================================
 -- Clasificación de las empresas de staging: sector, tipo y estado (#138b)
 --
--- Ejecutar a mano en el SQL Editor de Supabase, como project owner, después de aplicar las
--- migraciones y el seed. No es una migración ni forma parte del seed: la referencia (los catálogos)
+-- Ejecutar a mano contra la base de datos de Convenciones (por ejemplo, a través del contenedor de
+-- PostgreSQL), después de aplicar las migraciones y el seed. No es una migración ni forma parte del seed: la referencia (los catálogos)
 -- describe el producto; esto clasifica los datos de un entorno concreto.
 --
 -- Es idempotente: se puede ejecutar tantas veces como haga falta.
