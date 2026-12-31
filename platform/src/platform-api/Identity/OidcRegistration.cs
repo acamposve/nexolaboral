@@ -50,6 +50,8 @@ public static class OidcRegistration
             .AddEntityFrameworkStores<PlatformIdentityDbContext>()
             .AddDefaultTokenProviders();
 
+        services.AddScoped<PlatformUserProvisioner>();
+
         services.ConfigureApplicationCookie(options =>
         {
             options.LoginPath = "/connect/login";

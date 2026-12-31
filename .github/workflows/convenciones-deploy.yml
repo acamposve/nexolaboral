@@ -113,6 +113,7 @@ jobs:
           PLATFORM_ENTITLEMENTS_WORKER_CAPABILITY: ${{ vars.PLATFORM_ENTITLEMENTS_WORKER_CAPABILITY }}
           PLATFORM_ENTITLEMENTS_SERVICE_TOKEN: ${{ secrets.PLATFORM_ENTITLEMENTS_SERVICE_TOKEN }}
           PLATFORM_ENTITLEMENTS_SERVICE_TOKEN_FILE: ${{ vars.PLATFORM_ENTITLEMENTS_SERVICE_TOKEN_FILE }}
+          PLATFORM_IDENTITY_ADMIN_OPERATOR_SECRET: ${{ secrets.PLATFORM_IDENTITY_ADMIN_OPERATOR_SECRET }}
         run: |
           set -euo pipefail
           umask 077
@@ -131,6 +132,9 @@ jobs:
           fi
           if [ -z "${DOCUMENT_INTELLIGENCE_ENDPOINT:-}" ] || [ -z "${DOCUMENT_INTELLIGENCE_API_KEY:-}" ]; then
             echo "::warning::Document Intelligence settings are incomplete; the worker will stay at stage_not_configured."
+          fi
+          if [ -z "${PLATFORM_IDENTITY_ADMIN_OPERATOR_SECRET:-}" ]; then
+            echo "::warning::Platform identity admin is not configured; user invitations will stay unavailable."
           fi
           {
             printf 'IMAGE_TAG=%s\n' "$GITHUB_SHA"
@@ -164,6 +168,13 @@ jobs:
             fi
             if [ -n "${PLATFORM_ENTITLEMENTS_SERVICE_TOKEN_FILE:-}" ]; then
               printf 'Platform__Entitlements__ServiceTokenFile=%s\n' "$PLATFORM_ENTITLEMENTS_SERVICE_TOKEN_FILE"
+            fi
+            if [ -n "${PLATFORM_IDENTITY_ADMIN_OPERATOR_SECRET:-}" ]; then
+              printf 'Platform__IdentityAdmin__BaseUrl=https://209-38-70-87.sslip.io\n'
+              printf 'Platform__IdentityAdmin__OperatorSecret=%s\n' "$PLATFORM_IDENTITY_ADMIN_OPERATOR_SECRET"
+              printf 'Platform__IdentityAdmin__OperatorSubject=convenciones-api\n'
+              printf 'Platform__IdentityAdmin__AppKey=convenciones\n'
+              printf 'Platform__IdentityAdmin__RoleTemplate=member\n'
             fi
             printf 'Processing__MaxActiveRunsPerCompany=1\n'
             printf 'Retention__IntervalMinutes=360\n'

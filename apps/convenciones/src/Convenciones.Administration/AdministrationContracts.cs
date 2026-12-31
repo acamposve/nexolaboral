@@ -98,8 +98,9 @@ public sealed record CreateUserRequest(
 /// The in-app invitation (#146a): no subject, because the API creates the identity.
 /// </summary>
 /// <remarks>
-/// There is deliberately no password field, here or anywhere else in this file: the user sets it in
-/// the application after opening the invitation (ADR-030).
+/// There is deliberately no password field in the request: the platform identity provider generates
+/// the initial temporary credential and the invitation response returns it once to the administrator
+/// (ADR-030, H-1).
 /// </remarks>
 public sealed record InviteUserRequest(
     string? Email,
@@ -110,8 +111,15 @@ public sealed record InviteUserRequest(
     bool? IsBlocked,
     DateOnly? ExpiresOn);
 
-/// <summary>The provisioned account plus the invitation outcome, which is not a credential.</summary>
-public sealed record InvitationResponse(UserDetail User, string Invitation);
+/// <summary>
+/// The provisioned account plus the invitation outcome. <see cref="TemporaryPassword"/> is present
+/// only when the identity was created and must be shown once to the administrator.
+/// </summary>
+public sealed record InvitationResponse(
+    UserDetail User,
+    string Invitation,
+    bool Created,
+    string? TemporaryPassword);
 
 /// <summary>What happened when provisioning a user through an invitation.</summary>
 public enum InvitationOutcome
@@ -130,7 +138,9 @@ public sealed record InvitationResult(
     InvitationOutcome Outcome,
     UserDetail? User = null,
     string? Detail = null,
-    Guid? OrphanSubject = null);
+    Guid? OrphanSubject = null,
+    string? TemporaryPassword = null,
+    bool Created = false);
 
 /// <summary>Partial update: an absent field keeps its value, an explicit null clears a nullable one.</summary>
 public sealed record UpdateUserRequest(

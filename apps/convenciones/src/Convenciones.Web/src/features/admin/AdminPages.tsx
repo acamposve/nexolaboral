@@ -30,6 +30,7 @@ import type {
   AuditEntryView,
   CapabilityView,
   Company,
+  InvitationResponse,
   RoleView,
   UserSummary,
 } from '../../lib/api';
@@ -178,10 +179,15 @@ export function UsersPage() {
         canChooseCompany={canChooseCompany}
         onClose={() => setCreating(false)}
         onSubmit={async (input) => {
-          await api.inviteUser(input);
+          const result = await api.inviteUser(input);
           setCreating(false);
-          setNotice(`Invitación enviada a ${input.email}.`);
+          setNotice(
+            result.temporaryPassword
+              ? `Cuenta creada para ${input.email}. Contraseña inicial temporal: ${result.temporaryPassword}. Compártala por un canal seguro; no se mostrará de nuevo.`
+              : `La identidad de ${input.email} ya existía. Se creó el perfil local sin cambiar su contraseña.`,
+          );
           await load();
+          return result;
         }}
       />
 
@@ -208,8 +214,9 @@ export function UsersPage() {
 /**
  * Inviting a user (#146b, ADR-030).
  *
- * There is no subject field: the API creates the identity and sends the invitation, and the person
- * chooses their password. This application never handles a credential.
+ * There is no subject field: the API creates the platform identity. Platform OIDC returns a
+ * temporary initial password once for a new identity; the screen displays it to the administrator
+ * and never stores it in the application database.
  *
  * The company is required — an account without one sees an empty product, which is the defect this
  * work started from — and it is fixed for an administrator who can only administer their own, which
@@ -235,7 +242,7 @@ function InviteUserDialog({
     displayName: string;
     companyId: string;
     roleKeys: string[];
-  }) => Promise<void>;
+  }) => Promise<InvitationResponse>;
 }) {
   const [email, setEmail] = useState('');
   const [displayName, setDisplayName] = useState('');
@@ -293,8 +300,8 @@ function InviteUserDialog({
           {error ? <ErrorNotice error={error} title="No se pudo invitar" /> : null}
 
           <Typography variant="caption" color="text.secondary">
-            Se creará la cuenta y se enviará un correo para que la persona elija su contraseña. Esta
-            aplicación no crea ni muestra contraseñas.
+            Se creará la cuenta en el proveedor de identidad. Si es nueva, se generará una contraseña
+            inicial temporal que se mostrará una sola vez; compártela por un canal seguro.
           </Typography>
 
           <TextField

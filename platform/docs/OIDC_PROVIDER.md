@@ -1,7 +1,8 @@
 # Proveedor OIDC de la plataforma — primer corte
 
-**Estado:** implementado en `platform-api`; BFF, sesiones de navegador, MFA, `account_links`,
-client credentials y revocación de refresh siguen pendientes.
+**Estado:** implementado en `platform-api`; user provisioning administrativo (H-1) disponible por
+API; BFF, sesiones de navegador, MFA, `account_links`, client credentials y revocación de refresh
+siguen pendientes.
 **Decisión:** [ADR-001](adr/ADR-001-identity-and-sessions.md). **Contrato:** [OIDC_SESSION_CONTRACT.md](OIDC_SESSION_CONTRACT.md).
 
 ## Alcance
@@ -26,6 +27,7 @@ contratos separados:
 | UserInfo | `GET /connect/userinfo` y `/oauth2/userinfo` |
 | Logout / end session | `GET/POST /connect/logout` y `/oauth2/endsession` |
 | Login del proveedor | `GET/POST /connect/login` |
+| Provisión administrativa de usuarios | `POST /v1/admin/users`, `GET /v1/admin/users/by-email`, `DELETE /v1/admin/users/{subject}` |
 
 Solo se habilitan Authorization Code + PKCE y Refresh Token. No hay implicit flow ni
 resource-owner password grant.
@@ -105,14 +107,16 @@ el API falla al arrancar.
 
 ## Base de datos y permisos
 
-La migración [0007_identity_oidc.sql](../db/migrations/0007_identity_oidc.sql):
+Las migraciones [0007_identity_oidc.sql](../db/migrations/0007_identity_oidc.sql) y
+[0008_identity_user_provisioning.sql](../db/migrations/0008_identity_user_provisioning.sql):
 
 - agrega las columnas de Identity a `platform.users`;
 - crea `platform.identity_*` para Identity y `platform.identity_applications`,
   `identity_authorizations`, `identity_scopes` e `identity_tokens` para OpenIddict;
 - siembra los roles `platform_admin` y `platform_auditor`, sin usuarios ni contraseñas;
-- concede DML a `platform_admin` sobre usuarios/tablas de identidad y solo `SELECT` sobre
-  `platform.memberships` para el claim `tenant_id`.
+- concede DML a `platform_admin` sobre usuarios/tablas de identidad, `SELECT` sobre
+  `platform.memberships` para el claim `tenant_id` y, con 0008, `INSERT`/`DELETE` sobre
+  `platform.memberships` para la provisión y la baja compensatoria.
 
 Las tablas pertenecen al migrador; `platform_app` y `platform_auditor` no reciben grants
 sobre identidad.
@@ -126,10 +130,29 @@ La cookie solo sirve al flujo del proveedor; el BFF/sesión del dashboard no est
 
 No hay página de consentimiento: el cliente de primera parte usa `systematic`.
 
+## Provisión de usuarios (H-1)
+
+La provisión administrativa usa la política existente de `platform.admin` (operator token `op1.*`,
+scope `platform.admin`). Cada alta crea la fila de Identity en `platform.users`, asigna el rol de
+Identity cuando el `roleTemplate` es `platform_admin` o `platform_auditor` y garantiza la membresía
+activa en `platform.memberships` para el tenant indicado. El tenant se selecciona por `tenantId` o
+por el mapeo de la aplicación (`appKey` + `externalTenantRef`, que es el `company_id` local).
+
+La respuesta de un alta nueva incluye una contraseña inicial temporal generada por el servidor,
+que se devuelve una sola vez y no se persiste fuera del hash de Identity. Un alta repetida para el
+mismo email reutiliza el `subject`, no reinicia la contraseña y no cambia roles ni membresía
+existentes. La baja administrativa elimina primero las membresías y después el usuario, para que el
+borrado compensatorio del cliente de Convenciones no deje una fila huérfana.
+
+El endpoint es idempotente por email y no requiere `Idempotency-Key`: la respuesta que contiene una
+credencial temporal no se reproduce desde el almacén de idempotencia del control plane. Las demás
+mutaciones de `/v1/admin` conservan la regla F0.2.
+
 ## Fuera de este corte
 
-- Bootstrap/invitación/gestión de usuarios y clientes por API o CLI (los tests usan
-  `UserManager` y `IOpenIddictApplicationManager`).
+- Envío de email de invitación, recuperación/cambio obligatorio de contraseña y gestión de clientes
+  OIDC por API o CLI (los tests usan `UserManager` y `IOpenIddictApplicationManager`).
+- Promoción/cambio de roles de un usuario ya provisto y rotación administrativa de contraseñas.
 - BFF, cookie de sesión `__Host-nl_session`, CSRF y `/auth/*`.
 - MFA/TOTP, verificación de email y recuperación de contraseña.
 - `platform.sessions`, `platform.account_links` y vinculación de cuentas de aplicaciones.
@@ -146,3 +169,5 @@ No hay página de consentimiento: el cliente de primera parte usa `systematic`.
 - validación de la firma con las claves de JWKS y de `iss`/`aud`;
 - claims `sub`, `email`, `role`, `tenant_id` y `scope`;
 - UserInfo, refresh y logout.
+- alta administrativa, contraseña temporal, roles de Identity, membresía por mapeo de aplicación,
+  reutilización idempotente, baja compensatoria y separación de scopes del endpoint de provisión.

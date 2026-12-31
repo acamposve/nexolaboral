@@ -143,9 +143,26 @@ if (string.IsNullOrWhiteSpace(storageRoot))
 builder.Services.AddSingleton<IDocumentStorage>(_ => new LocalDocumentStorage(storageRoot));
 
 // ---- Identity provider: invitations (ADR-030, #146a) ---------------------------------------------
-// The platform OIDC provider owns credentials and does not yet expose a user-provisioning admin API.
-// The endpoint stays in place and fails closed with identity_not_configured until that API exists.
-builder.Services.AddSingleton<IAuthAdminClient, NullAuthAdminClient>();
+// The platform admin API provisions OIDC identities and returns a one-time initial credential. If
+// its URL or operator secret is absent, the endpoint stays fail-closed with identity_not_configured.
+var identityAdmin = builder.Configuration
+    .GetSection(PlatformIdentityAdminOptions.SectionName)
+    .Get<PlatformIdentityAdminOptions>() ?? new PlatformIdentityAdminOptions();
+
+if (identityAdmin.IsConfigured)
+{
+    identityAdmin.Validate();
+    HttpClient identityAdminHttpClient = new()
+    {
+        Timeout = TimeSpan.FromSeconds(identityAdmin.TimeoutSeconds),
+    };
+    builder.Services.AddSingleton<IAuthAdminClient>(
+        new PlatformAuthAdminClient(identityAdminHttpClient, identityAdmin));
+}
+else
+{
+    builder.Services.AddSingleton<IAuthAdminClient, NullAuthAdminClient>();
+}
 
 // ---- Legal library ------------------------------------------------------------------------------
 // Statutes are company-independent reference data. The module owns its commands and queries; it

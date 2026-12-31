@@ -17,8 +17,9 @@ namespace Convenciones.Api.Endpoints;
 /// bypass it; <c>anon</c> has no INSERT grant.
 /// </para>
 /// <para>
-/// There is no password field anywhere in this file, and a test greps the response schema to prove it
-/// (T13 AC 5). Credentials belong to the platform OIDC provider; the database has no column for them.
+/// Local account responses never carry a password and the database has no column for one (T13 AC 5).
+/// The only credential this file can return is the platform-generated one-time initial password on
+/// the invitation response (H-1); it is never stored locally or logged.
 /// </para>
 /// </remarks>
 public static class AdministrationEndpoints
@@ -161,10 +162,11 @@ public static class AdministrationEndpoints
     /// Provisions a user through the identity provider's invitation API (#146a, ADR-030).
     /// </summary>
     /// <remarks>
-    /// No password is accepted, generated or returned: the user sets it in the application after opening
-    /// the invitation. The identity is created first because the account needs its subject; a failure
-    /// after that point compensates with a delete, and if the delete also fails the subject is logged as
-    /// an orphan instead of being hidden behind a generic error.
+    /// The request never accepts a password. A new platform identity gets a temporary initial
+    /// credential, returned once in this response; an existing identity is reused without resetting
+    /// it. The identity is created first because the account needs its subject; a failure after that
+    /// point compensates with a delete, and if the delete also fails the subject is logged as an
+    /// orphan instead of being hidden behind a generic error.
     /// </remarks>
     private static Task<IResult> InviteUserAsync(
         InviteUserRequest request,
@@ -181,7 +183,6 @@ public static class AdministrationEndpoints
                         request,
                         session.UserId,
                         session.CompanyId,
-                        redirectTo: string.Empty,
                         cancellationToken)
                     .ConfigureAwait(false);
 
@@ -362,7 +363,11 @@ public static class AdministrationEndpoints
             InvitationOutcome.Invited when result.User is not null =>
                 Results.Created(
                     $"/users/{result.User.Id}",
-                    new InvitationResponse(result.User, "sent")),
+                    new InvitationResponse(
+                        result.User,
+                        "provisioned",
+                        result.Created,
+                        result.TemporaryPassword)),
             InvitationOutcome.AlreadyProvisioned =>
                 Conflict(result.Detail ?? "That subject is already provisioned."),
             InvitationOutcome.Validation =>

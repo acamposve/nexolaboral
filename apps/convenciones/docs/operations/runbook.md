@@ -327,10 +327,11 @@ When in doubt, the answer is no: ask the Product Owner before uploading, and nev
 
 ## 10. Platform OIDC onboarding and password ownership (ADR-030)
 
-The platform OIDC provider owns credentials, password reset and invitations. Convenciones no longer
-offers `/auth/set-password`, invitation or recovery screens; the `/users/invitations` API remains in
-the code but returns `503 identity_not_configured` until the platform exposes a user-provisioning admin
-API.
+The platform OIDC provider owns credentials and password reset. Convenciones no longer offers
+`/auth/set-password` or recovery screens; its `/admin/users` invite dialog calls `/users/invitations`,
+which provisions the platform identity through the platform admin API and returns a platform-generated
+initial temporary password once. The API fails closed with `503 identity_not_configured` when
+`Platform__IdentityAdmin__BaseUrl` or `Platform__IdentityAdmin__OperatorSecret` is absent.
 
 Platform-side settings for the SPA client:
 

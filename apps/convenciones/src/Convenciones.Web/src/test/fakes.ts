@@ -435,6 +435,7 @@ export class FakeApi implements ApiClient {
   /** Recorded invitation attempts, so a test can assert what the dialog sent. */
   inviteCalls: Array<{ email: string; displayName: string; companyId: string; roleKeys: string[] }> = [];
   inviteError: ApiError | null = null;
+  inviteOneTimeValue: string | null = 'one-time-test-value';
   candidateQueries: Array<{ headingId?: string | null; sectorId?: string | null; typeId?: string | null; stateId?: string | null; page: number; pageSize: number }> = [];
   statutes: StatuteDetail[] = [];
   cases: NegotiationCaseDetail[] = [];
@@ -1119,7 +1120,12 @@ export class FakeApi implements ApiClient {
     });
 
     this.users = [...this.users, user];
-    return { user, invitation: 'sent' };
+    return {
+      user,
+      invitation: 'provisioned',
+      created: true,
+      temporaryPassword: this.inviteOneTimeValue,
+    };
   }
 
   async listCompanies(page: number, pageSize: number): Promise<CompanyListResponse> {

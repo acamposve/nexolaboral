@@ -46,6 +46,7 @@ describe('UsersPage invitation', () => {
       roleKeys: ['editor'],
     });
 
+    expect(await screen.findByText(/Contraseña inicial temporal/)).toBeInTheDocument();
     expect(api.calls).not.toContain('createUser');
   });
 

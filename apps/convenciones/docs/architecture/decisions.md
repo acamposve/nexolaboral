@@ -669,6 +669,16 @@ and accepted. Password reset becomes reachable, which the client trial needs in 
 stops being about documents. Deleting a user still leaves the identity in Auth: that remains a separate
 decision.
 
+**Nota de implementación (H-1, plataforma OIDC):** el proveedor de identidad pasó de Supabase Auth al
+proveedor OIDC de `platform/` (ASP.NET Core Identity + OpenIddict). La provisión se hace por
+`POST /v1/admin/users`, protegido por el scope administrativo existente, y crea la identidad, el rol
+`platform_admin`/`platform_auditor` cuando corresponde y la membresía en `platform.memberships`. Como el
+proveedor no envía email en este corte, un usuario nuevo recibe una contraseña inicial temporal que la
+API devuelve una sola vez y el administrador muestra en el diálogo de invitación; la solicitud sigue sin
+aceptar contraseña y Convenciones no la persiste. Un alta repetida reutiliza la identidad sin reiniciar
+su contraseña. El resto de las reglas de ADR-030 (creación de identidad primero, compensación, `companyId`
+obligatorio y acotado, y credencial privilegiada solo del lado servidor) permanece vigente.
+
 ### ADR-031 — The comparison directory is every *published* agreement, and row-level security decides it *(#138b)*
 **Context:** the comparison workspace was scoped to the caller's company: `ComparisonQueries.Candidates`
 joined agreements on `agreement.CompanyId == companyId`, and the row-level policy required
@@ -742,5 +752,5 @@ moment it is published, which is a product decision recorded here rather than an
 | 0.6 | T13: **ADR-027** makes the bootstrap one locking database function with no credential in any endpoint, adds user/role/audit administration with the anti-lockout 409s, and moves `AuditEntry` to the shared kernel so the audit query can filter on columns. |
 | 0.7 | T14: **ADR-028** records the interface rules — capability-gated controls with the API as the guard, a comparison screen that claims adjacency and never alignment, a read-only published agreement behind a confirmed unpublish, and a portal that reads through a tokenless client. |
 | 0.8 | P1-005: **ADR-029** records per-invocation metering and the shadow-by-default, opt-in-enforced budget model; the limit and overspend policy stay with the Product Owner. |
-| 0.9 | T13 follow-up: **ADR-030** moves identity creation into the API by invitation — no credential in any endpoint, one `/auth/set-password` screen for invite and reset with the temporary session closed on success, `companyId` required and bounded to the caller's company (`403`), and the invitation email configured in the provider. |
+| 0.9 | T13 follow-up: **ADR-030** moves identity creation into the API by invitation — no credential in any endpoint (H-1: platform-generated one-time initial password; see the implementation note), one `/auth/set-password` screen for invite and reset with the temporary session closed on success, `companyId` required and bounded to the caller's company (`403`), and the invitation email configured in the provider. |
 | 1.0 | #138b: **ADR-031** makes the comparison a directory of published agreements — publication replaces tenancy as the scope of that read, row-level security grants `app_api` the published rows and nothing else, foreign drafts stay indistinguishable from missing ones, and the filters (sector, type, state) are applied on the server before paging. |

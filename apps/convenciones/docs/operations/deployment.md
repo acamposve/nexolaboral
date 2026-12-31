@@ -85,6 +85,7 @@ Everything is injected at deploy time; nothing is baked into an image and nothin
 | `SSH_PRIVATE_KEY` | Deploy key | Generated for this deployment, stored outside the repository | Deploy workflow |
 | `SSH_KNOWN_HOSTS` | Host-key pinning for SSH | `ssh-keyscan -H <ip>` after the droplet exists | Deploy workflow |
 | `PLATFORM_ENTITLEMENTS_SERVICE_TOKEN` | F1 bridge service token `v1.*` for the pilot (`app=convenciones`, tenant) | NexoLaboral platform owner / secret manager; never commit it | Worker (`Platform__Entitlements__ServiceToken`). Optional; the worker gate fails closed without it |
+| `PLATFORM_IDENTITY_ADMIN_OPERATOR_SECRET` | Platform operator signing secret (`op1.*`) for server-to-server user provisioning. This is a high-privilege credential. | NexoLaboral platform owner / secret manager; never commit it | API (`Platform__IdentityAdmin__OperatorSecret`). Optional; invitations fail closed with `identity_not_configured` without it |
 | `STAGING_OIDC_USER_A_PASSWORD`, `STAGING_OIDC_USER_B_PASSWORD` | Credentials of the pre-provisioned platform users used by the staging exercise | Platform owner; never commit them | Staging exercise scripts only |
 | `STAGING_OIDC_SMOKE_PASSWORD` | Credential of the pre-provisioned smoke user | Platform owner; never commit it | Release smoke gate only |
 
@@ -154,25 +155,29 @@ answered `42501 permission denied to set role "app_api"`.
 
 1. **Document volume.** Compose creates `documents_data` and mounts it at
    `/var/lib/convenciones/documents` in the API and worker. There is no bucket to create.
-2. **Platform user.** Provision the person in the platform OIDC provider and capture the user's
-   `sub` and email. This cut has no platform user-provisioning API, so an operator does this through the
-   platform's own path.
+2. **Platform user.** Provision the person in the platform OIDC provider with the platform admin API
+   (`POST /v1/admin/users`, operator token with `platform.admin`) or through the invitation endpoint below,
+   and capture the assigned `sub` and email. A new identity receives a temporary initial password that is
+   returned once to the administrator.
 3. **Local account.** Create the Convenciones account with that `sub` as its id, either through an
    existing administrator (`/admin/users`) or a one-time SQL insert for the first administrator. The
    account, profile and role live in `platform.*`; no password is stored in Convenciones.
 4. **Sign in** at `${CONVENCIONES_PUBLIC_BASE_URL}/login`. The SPA redirects to the platform provider and
    returns to `${CONVENCIONES_PUBLIC_BASE_URL}/auth/callback`; `${CONVENCIONES_PUBLIC_BASE_URL}/api/me`
    then resolves the local profile and capabilities.
-5. **Further users** need both a platform user and a local Convenciones account. Sign-ups stay disabled.
+5. **Further users** need both a platform user and a local Convenciones account. Sign-ups stay disabled;
+   `POST /users/invitations` provisions both when the platform identity admin service is configured.
 
 ### 4.1 Onboarding a platform OIDC user
 
-The application never handles passwords: no invitation, no reset, no password column (T13). The
-credential belongs to the platform OIDC provider, and the platform row only mirrors the subject.
+Convenciones stores no password and the invitation request accepts none. The platform OIDC provider owns
+the credential; the local rows only mirror the subject and local roles.
 
-1. **Create the platform user** through the platform's provisioning path. Capture the assigned `sub`.
-2. **Provision the platform row**, signed in as an administrator: `/admin/users` → Nuevo usuario, or
-   `POST ${CONVENCIONES_PUBLIC_BASE_URL}/api/users` with `user.manage`:
+1. **Create the platform user** through the platform's provisioning path (`POST /v1/admin/users`) or let
+   the Convenciones invitation endpoint create it. A new identity receives a temporary initial password,
+   shown once in the invitation response and never stored locally.
+2. **Provision the local account**, either as part of `/users/invitations` (the SPA's `/admin/users` invite
+   dialog) or separately with `POST ${CONVENCIONES_PUBLIC_BASE_URL}/api/users` and an existing subject:
    `{ subject: <sub>, email, displayName, phone, companyId, roleKeys: ["administrator"], isBlocked: false, expiresOn: null }`.
    That writes `platform.user_account`, `platform.user_profile`, `platform.user_role` and the audit row.
 3. **Order matters.** A person who signs in before the local row exists gets `no_profile`. Provision the
@@ -180,9 +185,10 @@ credential belongs to the platform OIDC provider, and the platform row only mirr
 4. **Verify** with them: `${CONVENCIONES_PUBLIC_BASE_URL}/api/me` returns the profile and capabilities,
    the first screen loads, and — for a company administrator — no other company's data is visible.
 
-The `/users/invitations` endpoint remains in the API but returns `503 identity_not_configured` until the
-platform exposes user provisioning/invitation. The SPA no longer offers password reset or invitation
-screens; the platform login page owns credentials.
+`/users/invitations` requires `Platform__IdentityAdmin__BaseUrl` and
+`Platform__IdentityAdmin__OperatorSecret` in the API environment; without them it fails closed with
+`503 identity_not_configured`. The SPA's invite dialog displays the one-time temporary password after a
+successful creation. The platform login page owns password changes and recovery.
 
 ## 5. Verification (what "deployed" means)
 

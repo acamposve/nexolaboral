@@ -56,7 +56,8 @@ below are diagnostic references, not an alternative worker activation procedure.
 | Platform OIDC client id | Platform owner; register a public SPA client with redirect URI `<public-base>/auth/callback` | GitHub **variable** `CONVENCIONES_OIDC_CLIENT_ID` (environment `staging`) |
 | Platform OIDC redirect URI | Exact registered URI, e.g. `https://<public-base>/auth/callback` | GitHub **variable** `CONVENCIONES_OIDC_REDIRECT_URI` |
 | Convenciones database | PostgreSQL role/database on the platform cluster or a dedicated container | `CONVENCIONES_DB_HOST`, `CONVENCIONES_DB_PORT`, `CONVENCIONES_DB_NAME`, `CONVENCIONES_DB_USER`, `CONVENCIONES_DB_SSLMODE` (variables) and `CONVENCIONES_DB_PASSWORD` (secret) |
-| Platform OIDC user A/B | Platform provisioning (no user-provisioning API yet) | variables `STAGING_OIDC_USER_A_EMAIL`, `STAGING_OIDC_USER_A_SUB`, `STAGING_OIDC_USER_B_EMAIL`, `STAGING_OIDC_USER_B_SUB`; secrets `STAGING_OIDC_USER_A_PASSWORD`, `STAGING_OIDC_USER_B_PASSWORD` |
+| Platform OIDC user A/B | `POST /v1/admin/users` (operator token with `platform.admin`) or the Convenciones invitation endpoint | variables `STAGING_OIDC_USER_A_EMAIL`, `STAGING_OIDC_USER_A_SUB`, `STAGING_OIDC_USER_B_EMAIL`, `STAGING_OIDC_USER_B_SUB`; secrets `STAGING_OIDC_USER_A_PASSWORD`, `STAGING_OIDC_USER_B_PASSWORD` |
+| Platform identity admin operator secret | Platform owner; same high-privilege `op1.*` operator signing secret as the platform admin API | GitHub **secret** `PLATFORM_IDENTITY_ADMIN_OPERATOR_SECRET` (environment `staging`), consumed by the API as `Platform__IdentityAdmin__OperatorSecret` |
 | NexoLaboral platform base URL | Platform owner (F1 handoff) | GitHub **variable** `PLATFORM_ENTITLEMENTS_BASE_URL` (environment `staging`) |
 | NexoLaboral worker capability | Platform handoff; default `convenciones.worker.process` | GitHub **variable** `PLATFORM_ENTITLEMENTS_WORKER_CAPABILITY` (optional) |
 | NexoLaboral service token | Platform owner / secret manager (`v1.*` for `convenciones` + pilot tenant) | GitHub **secret** `PLATFORM_ENTITLEMENTS_SERVICE_TOKEN` or **variable** `PLATFORM_ENTITLEMENTS_SERVICE_TOKEN_FILE` for a mounted rotating file |
@@ -104,8 +105,8 @@ time-bounded workflow (§5); do not edit the main `.env` to enable the worker.
 1. Confirm the platform OIDC public SPA client exists and allows the exact
    `<public-base>/auth/callback` redirect URI, plus the post-logout URI `<public-base>/login`.
 2. Confirm the platform users named by `STAGING_OIDC_USER_A_*` and `STAGING_OIDC_USER_B_*` exist.
-   This build of the platform has no user-provisioning API; an operator provisions them before the
-   exercise.
+   Provision them with `POST /v1/admin/users` (operator token with `platform.admin`) or with the
+   Convenciones invitation endpoint, and capture their `sub` values before the exercise.
 3. Confirm the Convenciones stack has the `documents_data` volume mounted at
    `/var/lib/convenciones/documents` in both API and worker. The directory is private to the
    containers; the browser never receives a storage key that it can fetch directly.
@@ -321,7 +322,7 @@ correct: this stage only knows the companies in its own state file, and classify
 | What | State after the run | Why it stays |
 |---|---|---|
 | `platform.audit_entry` | the exercise's audit rows remain, with `actor_id` null where they named a removed account | the table is append-only, by design and by constitution; the guard trigger permits only the actor-detach shape (issue #47) |
-| Platform OIDC identities | the two pre-provisioned users remain in the platform | identities are platform-owned and reused; no user-provisioning admin API exists in this cut |
+| Platform OIDC identities | the two pre-provisioned users remain in the platform | identities are platform-owned and reused; they are provisioned by `POST /v1/admin/users` or the invitation endpoint, not by the exercise |
 
 The local exercise accounts are now removed with the rest of the tenant (issue #47): the audit guard
 permits exactly the internal `actor_id -> null` update that `user_account.actor_id ON DELETE SET NULL`
