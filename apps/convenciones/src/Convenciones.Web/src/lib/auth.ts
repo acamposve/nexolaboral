@@ -132,13 +132,13 @@ export class OidcAuthClient implements AuthClient {
     this.clearPendingAuthorization();
 
     if (idToken === null) {
-      this.navigate('/login');
+      this.navigate(this.publicLoginUrl());
       return;
     }
 
     const url = new URL(`${this.authority}/connect/logout`);
     url.searchParams.set('id_token_hint', idToken);
-    url.searchParams.set('post_logout_redirect_uri', new URL(this.redirectUri).origin + '/login');
+    url.searchParams.set('post_logout_redirect_uri', this.publicLoginUrl());
     this.navigate(url.toString());
   }
 
@@ -319,6 +319,17 @@ export class OidcAuthClient implements AuthClient {
     this.idToken = null;
     this.refreshToken = null;
     this.userInfo = null;
+  }
+
+  private publicLoginUrl(): string {
+    const redirect = new URL(this.redirectUri);
+    const callbackSuffix = '/auth/callback';
+    const basePath = redirect.pathname.endsWith(callbackSuffix)
+      ? redirect.pathname.slice(0, -callbackSuffix.length)
+      : '';
+    const login = new URL(redirect.origin);
+    login.pathname = `${basePath}/login`;
+    return login.toString();
   }
 
   private clearPendingAuthorization(): void {

@@ -54,19 +54,24 @@ before claiming and fails closed when the platform or kill switch denies. See
 | Images | GHCR, tagged with the commit SHA, pulled by the droplet |
 | Migrations | `Convenciones.Migrator` inside the API image, run as a one-shot service before `up` |
 
-The API is addressed through `/api`; `Api__PathBase=/api` makes the API strip the prefix, so no route
-changed and the SPA keeps `/documents`, `/agreements`, … as its own client-side routes.
+The API is addressed through `/api` inside the web container; `Api__PathBase=/api` makes the API strip
+the prefix, so no route changed and the SPA keeps `/documents`, `/agreements`, … as its own client-side
+routes. Publicly, the SPA is served under `/convenciones/` and calls `/convenciones/api/...`; the edge
+strips `/convenciones` before reaching the web container.
 
 ### 1.1 Platform-edge connection
 
 Convenciones no longer publishes ports 80/443. It joins the external
-`nexolaboral-stage_platform-edge` network, and the shared platform edge must route the chosen
-public base to `web:80` (`deploy/nginx.conf` then serves the SPA and proxies `/api/` to the API).
-If that base is the platform host root, the platform prefixes (`/v1/*`, `/connect/*`, `/oauth2/*`,
-`/.well-known/*`, `/health`, `/health/*`, `/version` and `/dashboard/*`) must stay on the platform
-services and the remaining paths must reach `web:80`. The deploy workflow requires
+`nexolaboral-stage_platform-edge` network, and the shared platform edge routes `/convenciones/*` to
+`web:80` (`deploy/nginx.conf` then serves the SPA and proxies `/api/` to the API). The platform
+prefixes (`/v1/*`, `/connect/*`, `/oauth2/*`, `/.well-known/*`, `/health`, `/health/*`, `/version` and
+`/dashboard/*`) remain on the platform services. The deploy workflow requires
 `CONVENCIONES_PUBLIC_BASE_URL` and `CONVENCIONES_OIDC_REDIRECT_URI`; the latter must be the exact
 redirect URI registered in the platform OIDC client.
+
+The SPA is built with `VITE_BASE_PATH=/convenciones/` and `VITE_API_BASE_URL=/convenciones/api`; its
+router basename is `/convenciones`. The build-time settings are supplied by the deploy workflow, not
+by `.env`.
 
 ## 2. Configuration
 
@@ -87,7 +92,7 @@ Everything is injected at deploy time; nothing is baked into an image and nothin
 
 | Name | Value |
 |---|---|
-| `CONVENCIONES_PUBLIC_BASE_URL` | Public origin/base where the platform edge routes to `web:80`, for example `https://convenciones.<staging-host>` (no trailing slash) |
+| `CONVENCIONES_PUBLIC_BASE_URL` | Public base where the platform edge routes to `web:80`, for example `https://209-38-70-87.sslip.io/convenciones` (no trailing slash) |
 | `CONVENCIONES_OIDC_CLIENT_ID` | Public SPA client id registered in the platform OIDC provider |
 | `CONVENCIONES_OIDC_REDIRECT_URI` | Exact registered redirect URI, `{public-base}/auth/callback` |
 | `CONVENCIONES_DB_HOST` | Database host (`platform-postgres` or a dedicated container) |
@@ -107,6 +112,11 @@ Everything is injected at deploy time; nothing is baked into an image and nothin
 The database password is passed as a separate value and assembled into the Npgsql connection string
 inside the process (`NpgsqlConnectionStringBuilder`), so an env-file quoting mistake cannot corrupt it
 or leak it into a log.
+
+The deploy workflow sets `Jwt__Issuer` to `https://209-38-70-87.sslip.io/` (with the trailing slash
+reported by the platform discovery document), `Jwt__Audience=platform-api` and
+`Jwt__MetadataAddress=https://209-38-70-87.sslip.io/.well-known/openid-configuration`. Issuer matching
+is exact; do not drop the slash.
 
 ## 3. Deployment flow (`.github/workflows/convenciones-deploy.yml`)
 
@@ -151,7 +161,8 @@ answered `42501 permission denied to set role "app_api"`.
    existing administrator (`/admin/users`) or a one-time SQL insert for the first administrator. The
    account, profile and role live in `platform.*`; no password is stored in Convenciones.
 4. **Sign in** at `${CONVENCIONES_PUBLIC_BASE_URL}/login`. The SPA redirects to the platform provider and
-   returns to `/auth/callback`; `/api/me` then resolves the local profile and capabilities.
+   returns to `${CONVENCIONES_PUBLIC_BASE_URL}/auth/callback`; `${CONVENCIONES_PUBLIC_BASE_URL}/api/me`
+   then resolves the local profile and capabilities.
 5. **Further users** need both a platform user and a local Convenciones account. Sign-ups stay disabled.
 
 ### 4.1 Onboarding a platform OIDC user
@@ -161,13 +172,13 @@ credential belongs to the platform OIDC provider, and the platform row only mirr
 
 1. **Create the platform user** through the platform's provisioning path. Capture the assigned `sub`.
 2. **Provision the platform row**, signed in as an administrator: `/admin/users` → Nuevo usuario, or
-   `POST /api/users` with `user.manage`:
+   `POST ${CONVENCIONES_PUBLIC_BASE_URL}/api/users` with `user.manage`:
    `{ subject: <sub>, email, displayName, phone, companyId, roleKeys: ["administrator"], isBlocked: false, expiresOn: null }`.
    That writes `platform.user_account`, `platform.user_profile`, `platform.user_role` and the audit row.
 3. **Order matters.** A person who signs in before the local row exists gets `no_profile`. Provision the
    account first, then ask them to sign in.
-4. **Verify** with them: `/api/me` returns the profile and capabilities, the first screen loads, and — for
-   a company administrator — no other company's data is visible.
+4. **Verify** with them: `${CONVENCIONES_PUBLIC_BASE_URL}/api/me` returns the profile and capabilities,
+   the first screen loads, and — for a company administrator — no other company's data is visible.
 
 The `/users/invitations` endpoint remains in the API but returns `503 identity_not_configured` until the
 platform exposes user provisioning/invitation. The SPA no longer offers password reset or invitation
@@ -183,7 +194,7 @@ screens; the platform login page owns credentials.
 | Migrations applied | The deploy job fails if the migrator exits non-zero |
 | Web served | `curl -I ${CONVENCIONES_PUBLIC_BASE_URL}/` returns 200 with `text/html` |
 | TLS | The shared platform edge holds the certificate and redirects HTTP to HTTPS |
-| Auth works | Sign in through the SPA; `GET /api/me` returns the profile |
+| Auth works | Sign in through the SPA; `GET ${CONVENCIONES_PUBLIC_BASE_URL}/api/me` returns the profile |
 | Uploads work | Upload a PDF; the API and worker share the `documents_data` volume |
 | Tenant isolation | Company A user cannot read company B documents or agreements |
 | No secrets in the bundle | `pnpm build` fails on a server-only credential marker; verified again in CI |

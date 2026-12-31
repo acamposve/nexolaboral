@@ -72,7 +72,8 @@ jobs:
           : "${VITE_OIDC_REDIRECT_URI:?CONVENCIONES_OIDC_REDIRECT_URI is required}"
           image="ghcr.io/${GITHUB_REPOSITORY,,}/web:${GITHUB_SHA}"
           docker build --file Dockerfile.web --tag "$image" \
-            --build-arg VITE_API_BASE_URL=/api \
+            --build-arg VITE_API_BASE_URL=/convenciones/api \
+            --build-arg VITE_BASE_PATH=/convenciones/ \
             --build-arg VITE_OIDC_AUTHORITY="$VITE_OIDC_AUTHORITY" \
             --build-arg VITE_OIDC_CLIENT_ID="$VITE_OIDC_CLIENT_ID" \
             --build-arg VITE_OIDC_REDIRECT_URI="$VITE_OIDC_REDIRECT_URI" .
@@ -141,7 +142,7 @@ jobs:
             printf 'Database__User=%s\n' "$DB_USER"
             printf 'Database__PasswordBase64=%s\n' "$password_b64"
             printf 'Database__SslMode=%s\n' "$DB_SSLMODE"
-            printf 'Jwt__Issuer=https://209-38-70-87.sslip.io\n'
+            printf 'Jwt__Issuer=https://209-38-70-87.sslip.io/\n'
             printf 'Jwt__Audience=platform-api\n'
             printf 'Jwt__MetadataAddress=https://209-38-70-87.sslip.io/.well-known/openid-configuration\n'
             printf 'Cors__AllowedOrigins__0=%s\n' "$public_origin"

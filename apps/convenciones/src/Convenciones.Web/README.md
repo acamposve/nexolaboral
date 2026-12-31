@@ -39,7 +39,8 @@ pnpm dev                     # http://localhost:5173
 
 | Variable | Meaning |
 |---|---|
-| `VITE_API_BASE_URL` | API origin, e.g. `http://localhost:5000`; empty means same origin |
+| `VITE_API_BASE_URL` | API origin or path prefix, e.g. `http://localhost:5000` or `/convenciones/api`; empty means same origin |
+| `VITE_BASE_PATH` | Public SPA path, e.g. `/` locally or `/convenciones/` in staging |
 | `VITE_OIDC_AUTHORITY` | Platform OIDC authority, e.g. `https://209-38-70-87.sslip.io` |
 | `VITE_OIDC_CLIENT_ID` | Public OIDC client id registered for this SPA |
 | `VITE_OIDC_REDIRECT_URI` | Exact redirect URI registered in the platform OIDC client |
@@ -52,6 +53,20 @@ token here**; the build fails if it finds a server-only credential marker in the
 The API also needs its own JWT configuration (issuer, audience and either a local signing key or the
 platform OIDC metadata/JWKS). That is the API's concern, documented in T2/T18; the SPA never handles
 a signing key.
+
+### Deploying under `/convenciones/`
+
+Staging is served behind the shared platform edge at `/convenciones/`. The edge strips that prefix
+before proxying to the web container, so the web build must use:
+
+- `VITE_BASE_PATH=/convenciones/` — Vite emits asset URLs under `/convenciones/assets/`;
+- router basename `/convenciones` — derived from Vite's `BASE_URL` in `main.tsx`;
+- `VITE_API_BASE_URL=/convenciones/api` — the browser calls `/convenciones/api/...`, the edge strips
+  the prefix, and nginx proxies `/api/...` to the API;
+- `VITE_OIDC_REDIRECT_URI=https://<public-host>/convenciones/auth/callback` — the logout redirect is
+  derived from the same path prefix as `/convenciones/login`.
+
+The API keeps `Api__PathBase=/api`; no backend route changes are needed.
 
 ## Authentication
 
@@ -102,7 +117,7 @@ immediately.
 
 ## Tests
 
-110 tests across nineteen files: login (including the error-code, development-token and
+114 tests across twenty files: login (including the error-code, development-token and
 no-browser-storage rules), document status/retry/text, upload validation and progress, keyboard and
 360 px shell, file validation, the API client boundary, auth configuration and the bundle scanner
 itself.

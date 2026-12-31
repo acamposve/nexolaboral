@@ -126,7 +126,7 @@ dotnet run --project src/Convenciones.Api
 cd src/Convenciones.Web
 pnpm install
 cp .env.example .env.local    # set VITE_API_BASE_URL to the API address
-                              # and the VITE_OIDC_* values
+                              # set the VITE_OIDC_* values and keep VITE_BASE_PATH=/
 pnpm dev                      # http://localhost:5173
 ```
 
