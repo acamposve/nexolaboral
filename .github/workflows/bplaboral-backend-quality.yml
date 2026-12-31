@@ -79,6 +79,9 @@ jobs:
           # nuget.config maps NexoLaboral.* to GitHub Packages; this injects the GITHUB_TOKEN as
           # credentials for that feed only (no token is written to any tracked file).
           source-url: https://nuget.pkg.github.com/acamposve/index.json
+          # The NuGet.config is under the app, not the repo root; point the action at it so the
+          # credential is registered for the `nexolaboral-github` source key.
+          config-file: apps/bplaboral/nuget.config
         env:
           NUGET_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
