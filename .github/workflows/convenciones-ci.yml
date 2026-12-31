@@ -9,11 +9,13 @@ on:
     paths:
       - 'apps/convenciones/**'
       - '.github/workflows/convenciones-ci.yml'
+      - '.github/workflows/convenciones-deploy.yml'
   push:
     branches: [main]
     paths:
       - 'apps/convenciones/**'
       - '.github/workflows/convenciones-ci.yml'
+      - '.github/workflows/convenciones-deploy.yml'
 
 # Read-only: CI needs the code, never the ability to write to the repository.
 permissions:

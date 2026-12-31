@@ -209,12 +209,16 @@ jobs:
         run: |
           set -euo pipefail
           PUBLIC_BASE_URL="${PUBLIC_BASE_URL%/}"
+          # PUBLIC_BASE_URL is intentionally expanded on the client side.
+          # shellcheck disable=SC2029
           ssh "${{ vars.SSH_USER }}@${{ vars.SSH_HOST }}" "PUBLIC_BASE_URL='$PUBLIC_BASE_URL' bash -s" <<'REMOTE'
           set -euo pipefail
           cd /opt/convenciones
           export Worker__Enabled=false
           docker compose pull -q
-          docker compose run --rm --no-deps migrator
+          # This script is read by `bash -s` from stdin. Redirect stdin for the one-shot migrator so
+          # Docker Compose cannot consume the remaining start/readiness commands from the heredoc.
+          docker compose run --rm --no-deps migrator < /dev/null
           docker compose stop web >/dev/null 2>&1 || true
           rm -f docker-compose.worker-on.yml
           docker compose up -d --remove-orphans
