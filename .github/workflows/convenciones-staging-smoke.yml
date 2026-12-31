@@ -84,7 +84,7 @@ jobs:
           ssh -o BatchMode=yes -o StrictHostKeyChecking=yes "$SSH_TARGET" 'bash -s' <<'REMOTE'
           set -euo pipefail
           cd /opt/convenciones
-          host='138-197-15-40.sslip.io'
+          host='209-38-70-87.sslip.io'
 
           echo "== HTTPS readiness =="
           curl -fsS "https://$host/health/ready"
@@ -155,7 +155,7 @@ jobs:
       SUPABASE_DB_USER: ${{ vars.SUPABASE_DB_USER }}
       SUPABASE_DB_PASSWORD: ${{ secrets.SUPABASE_DB_PASSWORD }}
       SSH_TARGET: ${{ vars.SSH_USER }}@${{ vars.SSH_HOST }}
-      STAGING_API_URL: https://138-197-15-40.sslip.io/api
+      STAGING_API_URL: https://209-38-70-87.sslip.io/api
     steps:
       - uses: actions/checkout@v5
 
@@ -220,7 +220,7 @@ jobs:
       SUPABASE_DB_USER: ${{ vars.SUPABASE_DB_USER }}
       SUPABASE_DB_PASSWORD: ${{ secrets.SUPABASE_DB_PASSWORD }}
       SSH_TARGET: ${{ vars.SSH_USER }}@${{ vars.SSH_HOST }}
-      STAGING_API_URL: https://138-197-15-40.sslip.io/api
+      STAGING_API_URL: https://209-38-70-87.sslip.io/api
     steps:
       - uses: actions/checkout@v5
 

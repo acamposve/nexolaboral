@@ -34,7 +34,7 @@ jobs:
     environment: staging
     timeout-minutes: 5
     env:
-      PUBLIC_HOST: 138-197-15-40.sslip.io
+      PUBLIC_HOST: 209-38-70-87.sslip.io
       GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
     steps:

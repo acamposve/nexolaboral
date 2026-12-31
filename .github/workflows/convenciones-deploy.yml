@@ -99,13 +99,13 @@ jobs:
           DB_PASSWORD: ${{ secrets.SUPABASE_DB_PASSWORD }}
           SUPABASE_URL: ${{ vars.SUPABASE_URL }}
           SECRET_KEY: ${{ secrets.SUPABASE_SECRET_KEY }}
-          PUBLIC_BASE_URL: https://138-197-15-40.sslip.io
+          PUBLIC_BASE_URL: https://209-38-70-87.sslip.io
           AZURE_AI_ENDPOINT: ${{ vars.AZURE_AI_ENDPOINT }}
           AZURE_AI_DEPLOYMENT: ${{ vars.AZURE_AI_DEPLOYMENT }}
           AZURE_AI_API_KEY: ${{ secrets.AZURE_AI_API_KEY }}
           DOCUMENT_INTELLIGENCE_ENDPOINT: ${{ vars.DOCUMENT_INTELLIGENCE_ENDPOINT }}
           DOCUMENT_INTELLIGENCE_API_KEY: ${{ secrets.DOCUMENT_INTELLIGENCE_API_KEY }}
-          PLATFORM_ENTITLEMENTS_BASE_URL: ${{ vars.PLATFORM_ENTITLEMENTS_BASE_URL }}
+          PLATFORM_ENTITLEMENTS_BASE_URL: https://209-38-70-87.sslip.io
           PLATFORM_ENTITLEMENTS_WORKER_CAPABILITY: ${{ vars.PLATFORM_ENTITLEMENTS_WORKER_CAPABILITY }}
           PLATFORM_ENTITLEMENTS_SERVICE_TOKEN: ${{ secrets.PLATFORM_ENTITLEMENTS_SERVICE_TOKEN }}
           PLATFORM_ENTITLEMENTS_SERVICE_TOKEN_FILE: ${{ vars.PLATFORM_ENTITLEMENTS_SERVICE_TOKEN_FILE }}
@@ -195,13 +195,13 @@ jobs:
 
       - name: Migrate and start
         run: |
-          ssh "${{ vars.SSH_USER }}@${{ vars.SSH_HOST }}" 'set -euo pipefail; cd /opt/convenciones; export Worker__Enabled=false; docker compose pull -q; docker compose run --rm --no-deps migrator; docker compose stop web caddy >/dev/null 2>&1 || true; rm -f docker-compose.worker-on.yml; docker compose up -d --remove-orphans; docker compose up -d --force-recreate worker; for i in $(seq 1 60); do if curl -fsS --resolve 138-197-15-40.sslip.io:443:127.0.0.1 https://138-197-15-40.sslip.io/health/ready >/dev/null; then exit 0; fi; sleep 2; done; echo "readiness did not become available"; exit 1'
+          ssh "${{ vars.SSH_USER }}@${{ vars.SSH_HOST }}" 'set -euo pipefail; cd /opt/convenciones; export Worker__Enabled=false; docker compose pull -q; docker compose run --rm --no-deps migrator; docker compose stop web caddy >/dev/null 2>&1 || true; rm -f docker-compose.worker-on.yml; docker compose up -d --remove-orphans; docker compose up -d --force-recreate worker; for i in $(seq 1 60); do if curl -fsS --resolve 209-38-70-87.sslip.io:443:127.0.0.1 https://209-38-70-87.sslip.io/health/ready >/dev/null; then exit 0; fi; sleep 2; done; echo "readiness did not become available"; exit 1'
 
       - name: Verify over the public address
         run: |
           set -euo pipefail
           for _ in $(seq 1 20); do
-            if curl -fsS "https://138-197-15-40.sslip.io/health/ready" >/dev/null; then
+            if curl -fsS "https://209-38-70-87.sslip.io/health/ready" >/dev/null; then
               echo "public readiness OK"
               exit 0
             fi
