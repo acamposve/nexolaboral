@@ -8,6 +8,7 @@ using System.Net.Http.Json;
 using System.Text.Json;
 using System.Threading.Tasks;
 using Convenciones.Administration;
+using Npgsql;
 using Shouldly;
 using Xunit;
 
@@ -350,6 +351,38 @@ public sealed class AdministrationTests(AdministrationFixture fixture) : IDispos
             .ShouldBe(HttpStatusCode.Forbidden);
         (await editor.GetAsync(new Uri($"/users/{subject}", UriKind.Relative))).StatusCode
             .ShouldBe(HttpStatusCode.Forbidden);
+    }
+
+    [Fact]
+    public async Task Deleting_a_user_referenced_by_a_document_is_a_conflict()
+    {
+        using var admin = ClientFor(AdministrationFixture.SuperAdmin);
+        var subject = Guid.NewGuid();
+        await CreateUserAsync(admin, subject, "referenced@example.test", "Referenced", ["editor"]);
+
+        await using (var connection = new NpgsqlConnection(fixture.ConnectionString))
+        {
+            await connection.OpenAsync();
+            await using var command = new NpgsqlCommand(
+                """
+                insert into platform.document
+                    (id, storage_path, file_name, content_type, size_bytes, uploaded_by, company_id)
+                values
+                    (@id, @storagePath, 'referenced.pdf', 'application/pdf', 1024, @subject, @company)
+                """, connection);
+            command.Parameters.AddWithValue("id", Guid.NewGuid());
+            command.Parameters.AddWithValue("storagePath", $"administration/{subject:N}.pdf");
+            command.Parameters.AddWithValue("subject", subject);
+            command.Parameters.AddWithValue("company", AdministrationFixture.CompanyA);
+            await command.ExecuteNonQueryAsync();
+        }
+
+        var response = await admin.DeleteAsync(new Uri($"/users/{subject}", UriKind.Relative));
+
+        response.StatusCode.ShouldBe(HttpStatusCode.Conflict, await response.Content.ReadAsStringAsync());
+        var problem = JsonDocument.Parse(await response.Content.ReadAsStringAsync()).RootElement;
+        problem.GetProperty("code").GetString().ShouldBe("conflict");
+        (await fixture.UserRowAsync(subject)).Email.ShouldBe("referenced@example.test");
     }
 
     // ---- Helpers ---------------------------------------------------------------------------------

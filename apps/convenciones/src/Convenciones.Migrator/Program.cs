@@ -45,7 +45,7 @@ if (string.IsNullOrWhiteSpace(connectionString))
             Database = Environment.GetEnvironmentVariable("Database__Name") ?? "postgres",
             Username = user,
             Password = password,
-            SslMode = SslMode.Require,
+            SslMode = DatabaseSslMode.Parse(Environment.GetEnvironmentVariable("Database__SslMode")),
         }.ConnectionString;
     }
 }

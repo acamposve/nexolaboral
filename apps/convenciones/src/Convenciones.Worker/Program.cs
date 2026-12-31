@@ -60,7 +60,7 @@ public static class WorkerConnectionString
             Database = configuration["Database:Name"] ?? "postgres",
             Username = user,
             Password = password,
-            SslMode = Npgsql.SslMode.Require,
+            SslMode = DatabaseSslMode.Parse(configuration["Database:SslMode"]),
         }.ConnectionString;
     }
 }

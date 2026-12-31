@@ -589,7 +589,7 @@ begin
     begin
         delete from app.company where id = '77777777-7777-7777-7777-777777777777';
         raise notice 'FAIL: H1 company with agreements was deleted';
-    exception when foreign_key_violation then
+    exception when foreign_key_violation or restrict_violation then
         raise notice 'PASS: H1 ON DELETE RESTRICT protects a company that has agreements';
     end;
 end $$;
@@ -617,7 +617,7 @@ begin
         delete from app.agreement_clause where agreement_id = '88888888-8888-8888-8888-888888888888';
         delete from app.comparison_heading where id = 'aaaaaaaa-0000-0000-0000-000000000001';
         raise notice 'PASS: H3 a heading with no remaining clauses is deletable';
-    exception when foreign_key_violation then
+    exception when foreign_key_violation or restrict_violation then
         raise notice 'FAIL: H3 heading delete blocked while clauses still referenced it';
     end;
 end $$;
