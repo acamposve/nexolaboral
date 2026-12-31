@@ -86,9 +86,9 @@ $$;
 -- These read the JWT claims that the API sets per request on the database session:
 --     SET LOCAL request.jwt.claims = '{"sub":"<uuid>","role":"authenticated"}';
 --
--- Using our own function rather than Supabase's auth.uid() keeps the schema portable to a plain
--- PostgreSQL instance (which is how it is validated) and keeps RLS testable outside Supabase.
--- In Supabase, request.jwt.claims is set the same way, so both work unchanged.
+-- Using our own function rather than a provider-specific auth.uid() keeps the schema portable to a
+-- plain PostgreSQL instance (which is how it is validated) and keeps RLS testable outside the
+-- provider. The platform OIDC validation path sets request.jwt.claims the same way.
 -- -------------------------------------------------------------------------------------
 
 create or replace function platform.current_user_id()
@@ -106,4 +106,3 @@ comment on function platform.current_user_id() is
 -- migration 20260101000100, immediately after the identity tables they read. Defining them here
 -- would fail because PostgreSQL resolves relation references in SQL function bodies at creation
 -- time (check_function_bodies is on by default).
-

@@ -5,14 +5,13 @@ import { fileURLToPath } from 'node:url';
 /**
  * Markers that must never reach a browser bundle.
  *
- * `service_role` is the Supabase key that bypasses RLS. The base64 forms cover the same value inside
- * a JWT payload, where the plain string would not appear literally. Database URLs and the modern
- * `sb_secret_` prefix are covered for the same reason.
+ * Server-only credential markers must never reach a browser bundle: database URLs, service-role
+ * markers, the modern `sb_secret_` key prefix (with a long random suffix) and an OIDC client secret.
  */
 export const FORBIDDEN_MARKERS = [
   'service_role',
-  'SUPABASE_SERVICE_ROLE_KEY',
-  'SUPABASE_SERVICE',
+  'OIDC_CLIENT_SECRET',
+  'client_secret',
   'postgres://',
   'postgresql://',
   'c2VydmljZV9yb2xl', // base64("service_role")
@@ -20,9 +19,7 @@ export const FORBIDDEN_MARKERS = [
 ];
 
 /**
- * A real modern secret key has a long random suffix. The Supabase client itself contains the
- * literal prefix `sb_secret_` in a validation helper, so matching the prefix alone would fail every
- * build for a library string that is not a secret.
+ * A real modern secret key has a long random suffix; matching the prefix alone is not enough.
  */
 const SECRET_KEY_PATTERN = /sb_secret_[A-Za-z0-9_-]{20,}/;
 
@@ -80,5 +77,5 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
     process.exit(1);
   }
 
-  console.log('Bundle scan passed: no service key, database URL or secret marker found.');
+  console.log('Bundle scan passed: no server-only credential marker found.');
 }

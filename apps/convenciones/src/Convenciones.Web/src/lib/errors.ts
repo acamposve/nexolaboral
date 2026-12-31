@@ -48,20 +48,15 @@ export interface UiError {
 
 const AUTH_DETAILS: Record<string, string> = {
   auth_not_configured:
-    'La autenticación no está configurada. Defina VITE_SUPABASE_URL y VITE_SUPABASE_ANON_KEY.',
-  invalid_credentials: 'El correo o la contraseña no son correctos.',
+    'La autenticación no está configurada. Defina VITE_OIDC_AUTHORITY, VITE_OIDC_CLIENT_ID y '
+    + 'VITE_OIDC_REDIRECT_URI.',
   validation_failed: 'Los datos de la sesión no son válidos.',
   invalid_token: 'El token no pudo utilizarse. Verifique que sea un token vigente.',
-
-  // Invitation and recovery flow (#146b). The provider's own message is never shown: these say what
-  // the person can do next.
-  auth_link_invalid: 'El enlace no es válido o ha caducado. Puedes solicitar uno nuevo.',
-  otp_expired: 'El enlace ha caducado. Puedes solicitar uno nuevo.',
-  password_not_set: 'No se pudo establecer la contraseña. Inténtalo de nuevo.',
-  weak_password: 'La contraseña no cumple los requisitos mínimos del entorno.',
-  same_password: 'La contraseña nueva debe ser distinta de la anterior.',
-  reset_not_sent: 'No se pudo enviar el enlace de recuperación. Inténtalo más tarde.',
-  over_email_send_rate_limit: 'Se han pedido demasiados enlaces seguidos. Espera unos minutos.',
+  auth_state_missing: 'No se encontró el estado del inicio de sesión. Vuelva a intentarlo.',
+  auth_state_mismatch: 'El estado del inicio de sesión no coincide. Vuelva a intentarlo.',
+  auth_code_missing: 'El proveedor no devolvió el código de autorización. Vuelva a intentarlo.',
+  token_exchange_failed: 'No se pudo completar el inicio de sesión. Vuelva a intentarlo.',
+  userinfo_failed: 'No se pudo leer el perfil del proveedor de identidad.',
 };
 
 export function describeError(error: unknown): UiError {

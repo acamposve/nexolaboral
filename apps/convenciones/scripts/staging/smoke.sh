@@ -2,7 +2,7 @@
 # T19 release smoke gate: signs in and exercises the MVP flows against the deployed staging
 # environment, then removes what it created.
 #
-#   smoke.sh provision [--dry-run]   create or reuse the smoke tenant, rotate its password
+#   smoke.sh provision [--dry-run]   create or reuse the smoke tenant for the pre-provisioned OIDC user
 #   smoke.sh run       [--dry-run]   sign in, upload, extract, queue, author, publish, compare, portal
 #   smoke.sh teardown  [--dry-run]   unpublish and delete the tenant's content (the identity stays)
 #
@@ -44,11 +44,14 @@ case "$STAGE" in
   *) usage ;;
 esac
 
-: "${STAGING_API_URL:=https://209-38-70-87.sslip.io/api}"
-case "$STAGING_API_URL" in
-  https://209-38-70-87.sslip.io/api) ;;
-  *) echo "refusing: STAGING_API_URL is not the staging API ($STAGING_API_URL)" >&2; exit 2 ;;
-esac
+: "${STAGING_API_URL:=}"
+STAGING_API_URL="${STAGING_API_URL%/}"
+if [ "$DRY_RUN" != "1" ]; then
+  case "$STAGING_API_URL" in
+    https://*/api) ;;
+    *) echo "refusing: STAGING_API_URL must be the HTTPS /api endpoint ($STAGING_API_URL)" >&2; exit 2 ;;
+  esac
+fi
 
 SUMMARY="${GITHUB_STEP_SUMMARY:-/dev/null}"
 BODY="$(mktemp)"
@@ -92,28 +95,11 @@ api() {
 
 json() { jq -r "$1" "$BODY"; }
 
-# Returns the HTTP status instead of swallowing the result: the caller decides what counts as success.
-# A 404 is success (the object is already gone), and everything else has to be seen. Supabase Storage
-# answers HTTP 400 with a `{"statusCode":"404","error":"not_found",...}` body for an object that is already
-# gone, and that is the state a document deleted through the API leaves behind — the API removes the object
-# while the soft-deleted row stays — so the case is reported as the 404 it means instead of as a failure.
-storage_delete() {
-  local path="$1" code body
-  body="$(mktemp)"
-  code="$(curl -sS -o "$body" -w '%{http_code}' -X DELETE \
-    -H "apikey: $SUPABASE_SERVICE_KEY" \
-    -H "Authorization: Bearer $SUPABASE_SERVICE_KEY" \
-    "$SUPABASE_URL/storage/v1/object/documents/$path")"
-  if [ "$code" = "400" ] && grep -q 'not_found' "$body"; then code=404; fi
-  rm -f "$body"
-  printf '%s' "$code"
-}
-
 print_plan() {
   cat <<'PLAN'
 | step | method | path | expected |
 |---|---|---|---|
-| sign in | POST | {SUPABASE_URL}/auth/v1/token?grant_type=password | 200 + access_token |
+| sign in | OIDC | Authorization Code + PKCE for the pre-provisioned smoke user | token issued |
 | upload | POST | /documents (multipart file=tests/fixtures/synthetic-contract.pdf) | 201 |
 | extract | POST | /documents/{id}/extract | 200 |
 | read text | GET | /documents/{id}/text | 200 |
@@ -134,7 +120,7 @@ PLAN
 }
 
 if [ "$DRY_RUN" = "1" ]; then
-  echo "dry run: stage=$STAGE target=$STAGING_API_URL"
+  echo "dry run: stage=$STAGE target=${STAGING_API_URL:-<unset>}"
   echo "dry run: no request is sent and no state is read"
   print_plan
   exit 0
@@ -144,12 +130,12 @@ fi
 . "$(dirname "$0")/lib.sh"
 
 case "$STAGE" in
-  provision) require_env SUPABASE_URL SUPABASE_ANON_KEY SUPABASE_SERVICE_KEY \
-      SUPABASE_DB_HOST SUPABASE_DB_PORT SUPABASE_DB_NAME SUPABASE_DB_USER SUPABASE_DB_PASSWORD \
-      SSH_TARGET STAGING_API_URL ;;
-  run|teardown) require_env SUPABASE_URL SUPABASE_ANON_KEY SUPABASE_SERVICE_KEY \
-      SUPABASE_DB_HOST SUPABASE_DB_PORT SUPABASE_DB_NAME SUPABASE_DB_USER SUPABASE_DB_PASSWORD \
-      SSH_TARGET STAGING_API_URL ;;
+  provision|run|teardown) require_env \
+      CONVENCIONES_DB_HOST CONVENCIONES_DB_PORT CONVENCIONES_DB_NAME CONVENCIONES_DB_USER \
+      CONVENCIONES_DB_PASSWORD CONVENCIONES_DB_SSLMODE \
+      STAGING_OIDC_AUTHORITY STAGING_OIDC_CLIENT_ID STAGING_OIDC_REDIRECT_URI \
+      STAGING_OIDC_SMOKE_EMAIL STAGING_OIDC_SMOKE_SUB STAGING_OIDC_SMOKE_PASSWORD \
+      DOCUMENTS_LOCAL_ROOT SSH_TARGET STAGING_API_URL ;;
 esac
 
 apply_tenant_sql() {
@@ -167,33 +153,20 @@ save_smoke_state() {
     printf 'COMPANY=%q\n' "$COMPANY"
     printf 'USER=%q\n' "$USER"
     printf 'EMAIL=%q\n' "$EMAIL"
-    printf 'PASSWORD=%q\n' "$PASSWORD"
   } | save_state
 }
 
 provision() {
-  local suffix password payload response
+  local suffix
 
   if state_exists; then
     load_state
     suffix="$(date +%s)"
-    password=$(openssl rand -base64 24)
-    payload="$(jq -n --arg password "$password" '{password:$password}')"
-    printf '%s' "$payload" | admin_curl -X PUT \
-      "$SUPABASE_URL/auth/v1/admin/users/$USER" --data-binary @- >/dev/null \
-      || fail "could not rotate the smoke user password"
-    PASSWORD=$password
-    echo "reusing the smoke tenant and rotating its password (run $suffix)"
+    echo "reusing the smoke tenant (run $suffix)"
   else
     suffix="$(date +%s)"
-    EMAIL="smoke-${suffix}@staging.invalid"
-    PASSWORD=$(openssl rand -base64 24)
-    payload="$(jq -n --arg email "$EMAIL" --arg password "$PASSWORD" \
-      '{email:$email,password:$password,email_confirm:true}')"
-    response="$(printf '%s' "$payload" | admin_curl -X POST \
-      "$SUPABASE_URL/auth/v1/admin/users" --data-binary @-)"
-    USER="$(printf '%s' "$response" | jq -r '.id // empty')"
-    [ -n "$USER" ] || fail "Supabase Auth did not return a user id"
+    EMAIL="$STAGING_OIDC_SMOKE_EMAIL"
+    USER="$STAGING_OIDC_SMOKE_SUB"
     COMPANY="$(python3 -c 'import uuid; print(uuid.uuid4())')"
     echo "created the smoke tenant $COMPANY"
   fi
@@ -205,8 +178,7 @@ provision() {
     echo "### Release smoke gate - provision"
     echo ""
     echo "- tenant: \`$COMPANY\` (reused across runs; content is removed by teardown)"
-    echo "- auth user: \`$USER\`"
-    echo "- password rotated and stored only on the droplet (mode 600); it is not printed"
+    echo "- platform OIDC user: \`$USER\` (pre-provisioned; credentials stay in staging secrets)"
   } >>"$SUMMARY"
 }
 
@@ -223,7 +195,7 @@ run_flows() {
     echo "|---|---:|---:|"
   } >>"$SUMMARY"
 
-  token="$(api_token "$EMAIL" "$PASSWORD")"
+  token="$(api_token "$EMAIL" "$STAGING_OIDC_SMOKE_PASSWORD")"
   row "sign in" "token issued" "token issued"
 
   code="$(api POST /documents "$token" -F "file=@tests/fixtures/synthetic-contract.pdf;type=application/pdf")"
@@ -363,10 +335,10 @@ teardown() {
   load_state
 
   # 1. Unpublish is best effort and it is NOT a precondition. It needs a session, and this stage must
-  #    not depend on one: if the account is disabled, the rotated password no longer matches the state
-  #    file or Auth returns 5xx, the rows still have to be deleted. The `exit` inside api_token happens
-  #    in a subshell, so a failure here cannot abort the cleanup.
-  if token="$(api_token "$EMAIL" "$PASSWORD" 2>/dev/null)" && [ -n "$token" ]; then
+  #    not depend on one: if the account is disabled or the OIDC login fails, the rows still have to
+  #    be deleted. The `exit` inside api_token happens in a subshell, so a failure here cannot abort
+  #    the cleanup.
+  if token="$(api_token "$EMAIL" "$STAGING_OIDC_SMOKE_PASSWORD" 2>/dev/null)" && [ -n "$token" ]; then
     code="$(api GET /agreements "$token")"
 
     if [ "$code" = "200" ]; then
@@ -392,16 +364,12 @@ teardown() {
   deleted=0
   while IFS= read -r path; do
     [ -n "$path" ] || continue
-    code="$(storage_delete "$path")"
-
-    case "$code" in
-      200 | 204 | 404) deleted=$((deleted + 1)) ;;
-      *) fail "deleting storage object '$path' answered $code" ;;
-    esac
+    delete_document_file "$path"
+    deleted=$((deleted + 1))
   done <<<"$paths"
 
   [ "$deleted" -ge "$expected" ] ||
-    fail "deleted $deleted storage object(s) but the tenant holds $expected document(s)"
+    fail "removed $deleted document file(s) but the tenant holds $expected document(s)"
 
   # 3. Rows, in one transaction: a single failure reverts the whole block instead of leaving half a
   #    tenant behind (which is what ai_budget_shadow's restrict FKs would cause).
@@ -446,7 +414,7 @@ teardown() {
   {
     echo "### Release smoke gate - teardown"
     echo ""
-    echo "- tenant \`$COMPANY\`: $deleted of $expected storage object(s) removed, \`$left\` rows left across the cleaned tables"
+    echo "- tenant \`$COMPANY\`: $deleted of $expected document file(s) removed, \`$left\` rows left across the cleaned tables"
     echo "- unpublish is best effort: it never blocks the cleanup when there is no session"
     echo "- the tenant, its role and its account are kept for reuse (append-only audit, see the script header)"
   } >>"$SUMMARY"

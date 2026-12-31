@@ -13,7 +13,7 @@
 --
 -- What this deliberately does NOT do:
 --   * it does not touch insert/update/delete — writing stays tenant-scoped and capability-gated;
---   * it does not relax `authenticated`, so a direct Supabase client is unaffected;
+--   * it does not relax `authenticated`, so a direct database client is unaffected;
 --   * it does not widen any other module (documents, audit, negotiation, news);
 --   * it never admits a Draft: the predicate is the publication state alone, with no OR that could
 --     let an unpublished row through.

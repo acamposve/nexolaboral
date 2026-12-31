@@ -5,10 +5,10 @@ namespace Convenciones.Administration;
 /// </summary>
 /// <remarks>
 /// <para>
-/// There is no password anywhere, by design: Supabase Auth owns credentials, the database has no password
-/// column, and no endpoint accepts or returns one (T13 AC 5). The account's <see cref="Id"/> is the
-/// subject of the tokens Supabase issues, which is why creating a user means telling the API that subject
-/// rather than inviting an address.
+/// There is no password anywhere, by design: the platform OIDC provider owns credentials, the database
+/// has no password column, and no endpoint accepts or returns one (T13 AC 5). The account's
+/// <see cref="Id"/> is the subject of the tokens the platform issues, which is why creating a user means
+/// telling the API that subject rather than inviting an address.
 /// </para>
 /// <para>
 /// The domain enforces the rules the database cannot express without knowing the caller: an account
@@ -54,7 +54,7 @@ public sealed class UserAccount
         if (subject == Guid.Empty)
         {
             throw AdministrationRuleException.Validation(
-                "The subject is required: it is the identity Supabase Auth issues tokens for.");
+                "The subject is required: it is the identity the platform OIDC provider issues tokens for.");
         }
 
         return new UserAccount

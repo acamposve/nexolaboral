@@ -3,7 +3,7 @@
 The React single-page application for the document workflow: sign in, upload a PDF, process it, read
 the extracted text.
 
-**Stack:** React 19 + Vite 7 + TypeScript + Material UI (MUI) + Supabase Auth client. **No Tailwind,
+**Stack:** React 19 + Vite 7 + TypeScript + Material UI (MUI) + platform OIDC client. **No Tailwind,
 ever** (constitution Art. III). Server state is fetched through a small typed client; there is no
 state-management library.
 
@@ -11,7 +11,8 @@ state-management library.
 
 | Route | Screen |
 |---|---|
-| `/login` | Sign in (Supabase Auth, or a development token) |
+| `/login` | Sign in (platform OIDC Authorization Code + PKCE, or a development token) |
+| `/auth/callback` | OIDC redirect URI; exchanges the code before continuing |
 | `/documents` | PDF upload, extraction and text viewer (T7) |
 | `/agreements` · `/agreements/{id}` | Agreement list, creation and editor; clauses, heading picker, publication |
 | `/comparison` | Clauses of one heading beside the statute articles of that heading |
@@ -39,31 +40,33 @@ pnpm dev                     # http://localhost:5173
 | Variable | Meaning |
 |---|---|
 | `VITE_API_BASE_URL` | API origin, e.g. `http://localhost:5000`; empty means same origin |
-| `VITE_SUPABASE_URL` | Supabase project URL (public) |
-| `VITE_SUPABASE_ANON_KEY` | Supabase publishable/anon key (public by design) |
+| `VITE_OIDC_AUTHORITY` | Platform OIDC authority, e.g. `https://209-38-70-87.sslip.io` |
+| `VITE_OIDC_CLIENT_ID` | Public OIDC client id registered for this SPA |
+| `VITE_OIDC_REDIRECT_URI` | Exact redirect URI registered in the platform OIDC client |
 
-Only `VITE_`-prefixed values reach the browser. **Never put a `service_role` key here**; the build
-fails if it finds one in the output. The API allows `http://localhost:5173` in Development
+Only `VITE_`-prefixed values reach the browser. **Never put a client secret, database URL or service
+token here**; the build fails if it finds a server-only credential marker in the output. The API allows `http://localhost:5173` in Development
 (`src/Convenciones.Api/appsettings.Development.json`); another origin must be added there or through
 `Cors__AllowedOrigins__n`.
 
 The API also needs its own JWT configuration (issuer, audience and either a local signing key or the
-Supabase JWKS metadata). That is the API's concern, documented in T2/T18; the SPA never handles a
-signing key.
+platform OIDC metadata/JWKS). That is the API's concern, documented in T2/T18; the SPA never handles
+a signing key.
 
 ## Authentication
 
 `AuthClient` (`src/lib/auth.ts`) has two implementations:
 
-- **`SupabaseAuthClient`** when `VITE_SUPABASE_URL` and `VITE_SUPABASE_ANON_KEY` are set. It uses
-  `signInWithPassword` and `persistSession: false`, so the access and refresh tokens stay in memory.
-  A reload signs the user out. That is deliberate: nothing token-shaped is written to
-  `localStorage`/`sessionStorage` for an XSS to read.
+- **`OidcAuthClient`** when `VITE_OIDC_AUTHORITY`, `VITE_OIDC_CLIENT_ID` and
+  `VITE_OIDC_REDIRECT_URI` are set. It uses Authorization Code + PKCE against
+  `/connect/authorize` and `/connect/token`, loads `/connect/userinfo`, refreshes in memory and logs
+  out through `/connect/logout`. Access, ID and refresh tokens stay in memory; a reload signs the
+  user out. `sessionStorage` holds only the short-lived PKCE transaction (state and verifier) across
+  the redirect.
 - **`UnconfiguredAuthClient`** otherwise. It fails closed with the code `auth_not_configured`; the
-  login screen says the Supabase project is missing instead of pretending to sign in. This is the
-  repository's state until T18 provisions the project.
+  login screen says the OIDC provider is missing instead of pretending to sign in.
 
-Signing in with Supabase is not enough: the SPA calls `GET /me`, and the API decides whether the
+Signing in with the platform is not enough: the SPA calls `GET /me`, and the API decides whether the
 account is provisioned, active and allowed. An account with no profile is shown the unauthorised
 screen with the API's code (`no_profile`, `account_inactive`, `forbidden`).
 
@@ -99,24 +102,23 @@ immediately.
 
 ## Tests
 
-44 tests across eight files: login (including the error-code, development-token and
+109 tests across nineteen files: login (including the error-code, development-token and
 no-browser-storage rules), document status/retry/text, upload validation and progress, keyboard and
 360 px shell, file validation, the API client boundary, auth configuration and the bundle scanner
 itself.
 
 The tests replace only `AuthClient` and `ApiClient`; routing, `SessionProvider`, the app shell and every
-screen are the production components. No Supabase project and no network access are required.
+screen are the production components. No identity provider and no network access are required.
 
-**Not claimed:** a real Supabase sign-in and a pixel-level browser check have not been executed,
-because no Supabase project exists yet (T18). The jsdom tests prove behaviour and accessible roles,
-not visual layout.
+**Not claimed:** a real platform OIDC sign-in and a pixel-level browser check have not been executed
+against the stage provider. The jsdom tests prove behaviour and accessible roles, not visual layout.
 
 ## Security notes
 
-- Access and refresh tokens are memory-only; the app writes nothing to web storage.
+- Access, ID and refresh tokens are memory-only; web storage holds only the PKCE transaction.
 - Only error **codes** and safe details reach the screen; provider messages and exception text are
   never rendered.
-- `scripts/check-bundle.mjs` scans `dist` for `service_role`, service-role claim base64, database URLs
+- `scripts/check-bundle.mjs` scans `dist` for service-role markers, OIDC client secrets, database URLs
   and modern secret-key shapes. `pnpm build` fails on a hit.
 - Downloads are not linked directly from the SPA: the API streams them after the capability check.
 

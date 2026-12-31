@@ -5,7 +5,7 @@
 -- -------------------------------------------------------------------------------------
 -- document
 --
--- Files live in Supabase Storage (approved architecture: ADR-017). This table holds metadata
+-- Files live in the deployment's private local document volume. This table holds metadata
 -- only. The legacy system stored the client-supplied filename as the path, accepted the
 -- client-declared MIME type, chmod 0777'd the file and served it from a web-reachable
 -- directory (security-findings §S7). Every one of those is closed here:
@@ -31,7 +31,7 @@ create table platform.document (
     constraint document_storage_path_not_blank check (btrim(storage_path) <> ''),
     constraint document_file_name_not_blank    check (btrim(file_name) <> ''),
     constraint document_content_type_allowed   check (content_type in ('application/pdf', 'image/png', 'image/jpeg')),
-    -- 20 MiB, matching the API limit (approval item A-28) and supabase/config.toml file_size_limit
+    -- 20 MiB, matching the API limit (approval item A-28) and the storage configuration
     constraint document_size_within_limit      check (size_bytes > 0 and size_bytes <= 20971520),
     constraint document_checksum_format        check (checksum_sha256 is null or checksum_sha256 ~ '^[0-9a-f]{64}$')
 );

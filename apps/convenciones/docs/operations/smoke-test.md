@@ -23,7 +23,7 @@ synthetic tenant, and then removes what it created.
 
 | # | Flow | Request | Expected |
 |---|---|---|---|
-| 1 | Sign in | `POST {SUPABASE_URL}/auth/v1/token?grant_type=password` | `200` with an access token |
+| 1 | Sign in | Platform OIDC Authorization Code + PKCE for a pre-provisioned user | access token issued |
 | 2 | Upload | `POST /documents` (multipart, `tests/fixtures/synthetic-contract.pdf`) | `201` |
 | 3 | Extract | `POST /documents/{id}/extract` | `200` |
 | 4 | Read text | `GET /documents/{id}/text` | `200`, non-trivial body |
@@ -50,13 +50,13 @@ taxonomy has not been curated yet.
 | Concern | How it is handled |
 |---|---|
 | **Real PII** | The only uploaded file is `tests/fixtures/synthetic-contract.pdf`; every record is named `SMOKE …`; nothing is copied out of the environment |
-| **Target safety** | The script refuses any `STAGING_API_URL` other than `https://138-197-15-40.sslip.io/api` and exits `2` before touching anything |
+| **Target safety** | The script refuses any `STAGING_API_URL` that is not an HTTPS `/api` endpoint and exits `2` before touching anything |
 | **Model spend** | The worker must stay disabled; the gate fails if it is enabled or if a `Classify` usage row appears |
 | **Unavoidable cost** | Exactly **one** Document Intelligence extraction per run (a one-page synthetic PDF). The summary records the observed `Extract` usage rows so the cost is visible, not assumed |
 | **Mutations** | Only the dedicated smoke tenant (company + user + role `smoke_tester`, capability-scoped). Nothing else in staging is written |
 | **Quota backstop** | The tenant carries a 50-document / 2M-token quota; the teardown removes `processing_usage`, so the gate never approaches it |
 | **Public visibility** | The published agreement is synthetic and is unpublished and deleted in the teardown step, which runs even when the flows fail (`if: always()`) |
-| **Secrets** | The gate reuses the `staging` environment secrets; no new credential. The ephemeral password is stored only on the droplet (mode 600) and is never printed |
+| **Secrets** | The gate reuses the `staging` environment secrets; the pre-provisioned platform user's password is supplied as a secret and is never printed or stored in the exercise state |
 | **Rate** | One document, two agreements, one comparison per run. It is a release gate, not a load test |
 
 ## 3. How to run it
@@ -64,15 +64,15 @@ taxonomy has not been curated yet.
 Only from `main`, by dispatch, with two confirmations (same convention as the exercise stages):
 
 ```bash
-gh workflow run staging-smoke.yml --ref main -f mode=flows -f confirm=flows
+gh workflow run convenciones-staging-smoke.yml --ref main -f mode=flows -f confirm=flows
 ```
 
-The workflow (`.github/workflows/staging-smoke.yml`, job `flows`) runs, in order:
+The workflow (`.github/workflows/convenciones-staging-smoke.yml`, job `flows`) runs, in order:
 
 1. `smoke.sh teardown || true` — removes leftovers from a previous run;
-2. `smoke.sh provision` — creates or reuses the smoke tenant and rotates its password;
+2. `smoke.sh provision` — creates or reuses the smoke tenant for the pre-provisioned platform user;
 3. `smoke.sh run` — the flows in §1;
-4. `smoke.sh teardown` (`if: always()`) — unpublishes, deletes objects and rows, asserts zero;
+4. `smoke.sh teardown` (`if: always()`) — unpublishes, deletes document files and rows, asserts zero;
 5. a final check that `Worker__Enabled=false` is still set on the droplet.
 
 The same steps can be run by hand with the `staging` environment variables exported:
@@ -94,13 +94,13 @@ state, configuration names, dotfile protection, provider reachability, recent fa
 `teardown` runs in this order, and the order is the point:
 
 1. **Unpublish, best effort.** It needs a session, and cleanup must not depend on one: if the account is
-   disabled, the rotated password no longer matches the state file, or Auth returns 5xx, the rows are
+   disabled or the platform login fails, the rows are
    deleted anyway. The `exit` lives inside `api_token`'s subshell, so a failure there cannot abort the
    stage.
-2. **Storage objects before rows**, through the service API. The HTTP status of each delete is checked
-   (200, 204 and 404 succeed), the paths come from a query whose exit status is checked, and the number of
-   successful deletions is compared with the document count — a mismatch fails the stage. The row is the
-   only record of where the bytes are, so an object skipped here becomes an orphan nobody can find again.
+2. **Document files before rows**, from the local volume. The paths come from a query whose exit status
+   is checked, and the number of removed files is compared with the document count — a mismatch fails
+   the stage. The row is the only record of where the bytes are, so a file skipped here becomes an orphan
+   nobody can find again.
 3. **Rows, in one transaction**, including `platform.ai_budget_shadow`: its `run_id` and `attempt_id` are
    `on delete restrict`, so leaving it out would revert the whole block. A single statement that fails
    leaves the tenant whole instead of half-cleaned.
@@ -126,8 +126,9 @@ cancellation. The teardown is idempotent: with no state it exits 0.
 
 **The exercise teardown (#133).** `scripts/staging/teardown.sh` used to delete `platform.user_account`,
 which the trigger above rejects; with `ON_ERROR_STOP` the whole block reverted and the tenant stayed
-unclean — that is why the 2026-11-01 and 2026-11-07 exercises were never torn down. It now keeps the Auth
-accounts, verifies every storage delete, and asserts that all content tables are empty for both companies.
+unclean — that is why the 2026-11-01 and 2026-11-07 exercises were never torn down. It now removes the
+local accounts and document files while keeping the pre-provisioned platform identities, verifies every
+document delete, and asserts that all content tables are empty for both companies.
 
 ## 5. What the gate does not cover
 
@@ -168,7 +169,7 @@ made, and the teardown left nothing behind. A partial pass is a rejected release
 | Flows 1–9 | passed: sign in, upload (201), extract (200), read text, process → `Queued`, headings, author ×2, publish ×2, compare with both bodies, portal `200`/`200`/`404` |
 | Worker | `enabled=f` asserted before, during and after |
 | Classification calls | asserted `0` |
-| Teardown | asserted the tenant holds `0` rows; storage objects deleted |
+| Teardown | asserted the tenant holds `0` rows; document files deleted |
 | Post-deploy edge | `/health/ready` 200, `/health/live` 200, `/health/ops` **404** at the edge |
 | Scheduled ops probe | green before and after (runs 45043328469, 45042329640); no open `ops-alert` issue |
 
@@ -179,13 +180,12 @@ made, and the teardown left nothing behind. A partial pass is a rejected release
 | `409`/`400` on `POST /agreements` | Leftover agreement with the same start date from a failed run | Run `teardown` (the workflow does it first); the two agreements use different start dates on purpose |
 | `expected Queued … got Completed` | The worker is enabled in staging | Stop the exercise window; the gate must run with the worker off |
 | `classification calls` > 0 | Same as above | Same |
-| `refusing: STAGING_API_URL is not the staging API` | The target guard fired | Point the gate at staging; never widen the guard |
+| `refusing: STAGING_API_URL must be the HTTPS /api endpoint` | The target guard fired | Point the gate at staging's HTTPS `/api` endpoint; never widen the guard |
 | `400` on `POST /agreements/{id}/clauses` | The heading id came from `/comparison/headings`, which returns **groups** with nested headings; a group id is not a heading id | The gate picks a heading from a group without an economic-comparison requirement; every failure now prints the API problem document |
 | `no smoke state` on `run` | `provision` was not executed | Run `provision` first |
 | `teardown` fails on a row count | A foreign key still references the tenant's content | Read the failing count; the SQL block is ordered by dependency and adding a new table to a flow means adding it to the block |
-| `deleting storage object '…' answered 5xx` | The service key lost the bucket permission, or Storage is down | Do not rerun blindly: the rows are still there because the stage stops before the SQL block. Fix access, then rerun `teardown` |
-| `deleted N storage object(s) but the tenant holds M document(s)` | The path query answered partially | Rerun `teardown`; it is idempotent and 404 counts as deleted |
-| `no session available; unpublish skipped` | The smoke account is disabled or its password rotated | Not a failure: the rows are removed anyway. Sign in once by hand if the portal must be checked |
+| `removed N document file(s) but the tenant holds M document(s)` | The path query answered partially | Rerun `teardown`; it is idempotent and a missing file counts as removed |
+| `no session available; unpublish skipped` | The smoke account is disabled or the OIDC login failed | Not a failure: the rows are removed anyway. Sign in once through the SPA if the portal must be checked |
 | `the exercise companies still hold N row(s) after teardown` | A new table with `company_id` was added and is missing from the block | Add it to both the delete block and the count |
 
 ## 8. Open items

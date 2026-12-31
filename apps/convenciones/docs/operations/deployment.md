@@ -1,11 +1,11 @@
-# Deployment — staging on DigitalOcean and Supabase
+# Deployment — staging on the shared platform edge and PostgreSQL
 
-**Status:** implemented and live — `https://138-197-15-40.sslip.io` (first deployed 2026-10-31;
-HTTPS since 2026-11-01; last deploy 2026-11-14 at `97a2cac`). Work merged to `main` after that commit is
-**not** on staging until the workflow is dispatched again.
+**Status:** the previous staging deployment ran at `https://138-197-15-40.sslip.io`; this branch migrates
+identity to the platform OIDC provider, documents to a local volume and the public edge to the shared
+platform stack. Deployment remains manual and gated.
 **Environment:** exactly one, `staging`. Continuous integration is separate and never deploys.
-**Public address:** `https://138-197-15-40.sslip.io` — Caddy terminates TLS; port 80 answers with a 308
-redirect.
+**Public address:** `${CONVENCIONES_PUBLIC_BASE_URL}` — the shared platform edge terminates TLS and
+reaches `web:80` over `nexolaboral-stage_platform-edge`; no Convenciones Caddy is started.
 **AI worker:** `Worker__Enabled=false` by default. A scoped window is enabled only through the
 `worker-enable` stage, with an allowlist, a UTC deadline and an independent watchdog; see the
 [staging AI runbook](staging-ai-runbook.md). Since F1 the worker also requires the NexoLaboral
@@ -19,11 +19,11 @@ before claiming and fails closed when the platform or kill switch denies. See
 
 ```
                     Internet
-              :80 and :443 (published)
+              :80 and :443 (platform-edge)
                 ┌──────▼───────┐
-                │    Caddy     │  TLS termination, HTTP → HTTPS redirect
+                │ platform-edge│  TLS termination, HTTP → HTTPS redirect
                 └──────┬───────┘
-                       │ internal docker network
+                       │ nexolaboral-stage_platform-edge
                 ┌──────▼───────┐
                 │   web (nginx)│  serves the SPA, proxies /api/ and /health/
                 └──────┬───────┘
@@ -31,27 +31,42 @@ before claiming and fails closed when the platform or kill switch denies. See
                 ┌──────▼───────┐
                 │  api (.NET)  │  :8080, never published
                 └──────┬───────┘
-                       │ TLS, IPv4 session pooler
+                       │ nexolaboral-stage_platform-internal
                 ┌──────▼───────────────────────┐
-                │ Supabase: PostgreSQL, Auth,  │
-                │ Storage (private bucket)     │
+                │ platform PostgreSQL + OIDC   │
+                │ provider (platform-edge)     │
+                └──────────────────────────────┘
+                       │ documents_data volume
+                ┌──────▼───────────────────────┐
+                │ api + worker local storage   │
                 └──────────────────────────────┘
 ```
 
 | Piece | Implementation |
 |---|---|
 | Host | One DigitalOcean Droplet, Ubuntu 24.04, Docker Engine + Compose plugin |
-| TLS termination | Caddy in front of nginx, automatic Let's Encrypt certificate for the `sslip.io` hostname |
+| TLS termination | Shared platform edge in front of nginx; no Convenciones Caddy |
 | Reverse proxy | nginx, inside the `web` image (`deploy/nginx.conf`) |
 | API | `Dockerfile` image (API + migrator), non-root (`uid 1654`), read-only root filesystem |
-| Database | Supabase PostgreSQL via the **session pooler** (IPv4, port 5432) |
-| Auth | Supabase Auth; the API validates JWTs through the project OIDC discovery document (which points at the JWKS) |
-| Storage | Supabase Storage, private bucket `documents`, server-side secret key only |
+| Database | PostgreSQL on the platform cluster or a dedicated container, reached over the platform network |
+| Auth | Platform OIDC; the API validates JWTs through the platform discovery document/JWKS, and the SPA uses Authorization Code + PKCE |
+| Storage | Local private volume `documents_data`, mounted in both API and worker |
 | Images | GHCR, tagged with the commit SHA, pulled by the droplet |
 | Migrations | `Convenciones.Migrator` inside the API image, run as a one-shot service before `up` |
 
 The API is addressed through `/api`; `Api__PathBase=/api` makes the API strip the prefix, so no route
 changed and the SPA keeps `/documents`, `/agreements`, … as its own client-side routes.
+
+### 1.1 Platform-edge connection
+
+Convenciones no longer publishes ports 80/443. It joins the external
+`nexolaboral-stage_platform-edge` network, and the shared platform edge must route the chosen
+public base to `web:80` (`deploy/nginx.conf` then serves the SPA and proxies `/api/` to the API).
+If that base is the platform host root, the platform prefixes (`/v1/*`, `/connect/*`, `/oauth2/*`,
+`/.well-known/*`, `/health`, `/health/*`, `/version` and `/dashboard/*`) must stay on the platform
+services and the remaining paths must reach `web:80`. The deploy workflow requires
+`CONVENCIONES_PUBLIC_BASE_URL` and `CONVENCIONES_OIDC_REDIRECT_URI`; the latter must be the exact
+redirect URI registered in the platform OIDC client.
 
 ## 2. Configuration
 
@@ -61,23 +76,28 @@ Everything is injected at deploy time; nothing is baked into an image and nothin
 
 | Name | Purpose | Where it comes from | Consumer |
 |---|---|---|---|
-| `SUPABASE_DB_PASSWORD` | Database authentication | The password saved when the Supabase project was created | API and migrator (`Database__Password`) |
-| `SUPABASE_SECRET_KEY` | Server-side project key: Storage (bypasses storage RLS) **and** the Auth Admin API used for invitations | Supabase → Settings → API Keys → Secret keys | API (`Supabase__Key`; `Documents__SupabaseSecretKey` is still read as a fallback) |
+| `CONVENCIONES_DB_PASSWORD` | Database authentication | PostgreSQL role password, stored in the secret manager | API, worker and migrator (`Database__Password`/`PasswordBase64`) |
 | `SSH_PRIVATE_KEY` | Deploy key | Generated for this deployment, stored outside the repository | Deploy workflow |
 | `SSH_KNOWN_HOSTS` | Host-key pinning for SSH | `ssh-keyscan -H <ip>` after the droplet exists | Deploy workflow |
 | `PLATFORM_ENTITLEMENTS_SERVICE_TOKEN` | F1 bridge service token `v1.*` for the pilot (`app=convenciones`, tenant) | NexoLaboral platform owner / secret manager; never commit it | Worker (`Platform__Entitlements__ServiceToken`). Optional; the worker gate fails closed without it |
+| `STAGING_OIDC_USER_A_PASSWORD`, `STAGING_OIDC_USER_B_PASSWORD` | Credentials of the pre-provisioned platform users used by the staging exercise | Platform owner; never commit them | Staging exercise scripts only |
+| `STAGING_OIDC_SMOKE_PASSWORD` | Credential of the pre-provisioned smoke user | Platform owner; never commit it | Release smoke gate only |
 
 ### GitHub Environment `staging` — variables
 
 | Name | Value |
 |---|---|
-| `SUPABASE_URL` | `https://<project-ref>.supabase.co` |
-| `PUBLIC_BASE_URL` (fija en el workflow) | `https://138-197-15-40.sslip.io`; el deploy la escribe además como `Supabase__SiteUrl`, el origen al que vuelve el enlace de invitación (`{SiteUrl}/auth/set-password`) |
-| `SUPABASE_PUBLISHABLE_KEY` | Publishable (browser) key |
-| `SUPABASE_DB_HOST` | `aws-0-us-east-1.pooler.supabase.com` |
-| `SUPABASE_DB_PORT` | `5432` |
-| `SUPABASE_DB_NAME` | `postgres` |
-| `SUPABASE_DB_USER` | `postgres.<project-ref>` |
+| `CONVENCIONES_PUBLIC_BASE_URL` | Public origin/base where the platform edge routes to `web:80`, for example `https://convenciones.<staging-host>` (no trailing slash) |
+| `CONVENCIONES_OIDC_CLIENT_ID` | Public SPA client id registered in the platform OIDC provider |
+| `CONVENCIONES_OIDC_REDIRECT_URI` | Exact registered redirect URI, `{public-base}/auth/callback` |
+| `CONVENCIONES_DB_HOST` | Database host (`platform-postgres` or a dedicated container) |
+| `CONVENCIONES_DB_PORT` | `5432` |
+| `CONVENCIONES_DB_NAME` | Convenciones database name |
+| `CONVENCIONES_DB_USER` | Convenciones role |
+| `CONVENCIONES_DB_SSLMODE` | `disable` on the internal platform network; `require` over an untrusted network |
+| `CONVENCIONES_DB_CONTAINER` | Optional container name used by the staging scripts to run `psql` through SSH; omit for a directly reachable database |
+| `STAGING_OIDC_USER_A_EMAIL`, `STAGING_OIDC_USER_A_SUB`, `STAGING_OIDC_USER_B_EMAIL`, `STAGING_OIDC_USER_B_SUB` | Pre-provisioned platform users used by the staging exercise |
+| `STAGING_OIDC_SMOKE_EMAIL`, `STAGING_OIDC_SMOKE_SUB` | Pre-provisioned platform user used by the release smoke gate |
 | `SSH_HOST` | Droplet public IPv4 |
 | `SSH_USER` | Deployment user on the droplet |
 | `PLATFORM_ENTITLEMENTS_BASE_URL` | NexoLaboral platform API base URL for the F1 worker gate (optional until the pilot is configured) |
@@ -88,7 +108,7 @@ The database password is passed as a separate value and assembled into the Npgsq
 inside the process (`NpgsqlConnectionStringBuilder`), so an env-file quoting mistake cannot corrupt it
 or leak it into a log.
 
-## 3. Deployment flow (`.github/workflows/deploy.yml`)
+## 3. Deployment flow (`.github/workflows/convenciones-deploy.yml`)
 
 1. Dispatched manually (`workflow_dispatch` with `confirm=deploy`) after the PR is merged and its CI is
    green. A merge to `main` never deploys by itself.
@@ -99,8 +119,7 @@ or leak it into a log.
    previous `.env` for rollback.
 5. Logs the droplet into GHCR with the job's short-lived token.
 6. Runs the migrator (`docker compose run --rm --no-deps migrator`), then `docker compose up -d`.
-7. Waits for `http://127.0.0.1/health/ready` on the droplet and then for the same endpoint over the
-   public HTTPS address.
+7. Waits for `${CONVENCIONES_PUBLIC_BASE_URL}/api/health/ready` over the public HTTPS address.
 8. On any failure, restores the previous `.env` and brings the previous images back up.
 
 ### 3.1 Migrations are tracked now
@@ -123,42 +142,36 @@ answered `42501 permission denied to set role "app_api"`.
 
 ## 4. First run on a fresh environment
 
-1. **Bucket.** Supabase → Storage → New bucket → name `documents`, **private** (no public access).
-2. **First user.** Supabase → Authentication → Users → Add user: the SuperAdmin's email and a password
-   kept in a password manager. Copy the user's UID — that UUID is the `subject` the API knows.
-3. **Bootstrap.** Open `https://138-197-15-40.sslip.io/setup`, sign in with that user, and complete the
-   one-time setup. The bootstrap is inert once a SuperAdmin exists.
-4. **Sign in** at `https://138-197-15-40.sslip.io/login` and verify the first screen.
-5. **Further users** are created inside the application by an administrator, each linked to a Supabase
-   Auth user created the same way (dashboard → Add user → provision with its UID). Sign-ups stay
-   disabled.
+1. **Document volume.** Compose creates `documents_data` and mounts it at
+   `/var/lib/convenciones/documents` in the API and worker. There is no bucket to create.
+2. **Platform user.** Provision the person in the platform OIDC provider and capture the user's
+   `sub` and email. This cut has no platform user-provisioning API, so an operator does this through the
+   platform's own path.
+3. **Local account.** Create the Convenciones account with that `sub` as its id, either through an
+   existing administrator (`/admin/users`) or a one-time SQL insert for the first administrator. The
+   account, profile and role live in `platform.*`; no password is stored in Convenciones.
+4. **Sign in** at `${CONVENCIONES_PUBLIC_BASE_URL}/login`. The SPA redirects to the platform provider and
+   returns to `/auth/callback`; `/api/me` then resolves the local profile and capabilities.
+5. **Further users** need both a platform user and a local Convenciones account. Sign-ups stay disabled.
 
-### 4.1 Onboarding a user with the Supabase invitation flow
+### 4.1 Onboarding a platform OIDC user
 
 The application never handles passwords: no invitation, no reset, no password column (T13). The
-credential belongs to Supabase Auth, and the platform row only mirrors the subject.
+credential belongs to the platform OIDC provider, and the platform row only mirrors the subject.
 
-1. **Invite, do not create with a password.** Supabase → Authentication → Users → **Invite** with the
-   person's email. Supabase creates the user **with its UID already assigned** and sends a link to set
-   their own password. No temporary password travels through chat or email in clear.
-2. **Check the Auth URLs before sending anything.** Authentication → **URL Configuration**:
-   `Site URL` must be `https://138-197-15-40.sslip.io`, and the **Redirect URLs** list must contain the
-   application's own origin (and any callback path the project uses). If the redirect is not allow-listed
-   the invitation link is rejected when the person opens it.
-3. **Copy the UID** from the user list.
-4. **Provision the platform row**, signed in as an administrator: `/admin/users` → Nuevo usuario, or
+1. **Create the platform user** through the platform's provisioning path. Capture the assigned `sub`.
+2. **Provision the platform row**, signed in as an administrator: `/admin/users` → Nuevo usuario, or
    `POST /api/users` with `user.manage`:
-   `{ subject: <UID>, email, displayName, phone, companyId, roleKeys: ["administrator"], isBlocked: false, expiresOn: null }`.
+   `{ subject: <sub>, email, displayName, phone, companyId, roleKeys: ["administrator"], isBlocked: false, expiresOn: null }`.
    That writes `platform.user_account`, `platform.user_profile`, `platform.user_role` and the audit row.
-5. **Order matters.** If the person opens the invitation and signs in *before* step 4, the session
-   middleware answers `no_profile`: the account exists in Auth but not in the platform. It fixes itself as
-   soon as the row is created, but it is a poor first impression — provision first, then tell them to check
-   their inbox.
-6. **Verify** with them: `/api/me` returns the profile and capabilities, the first screen loads, and — for
+3. **Order matters.** A person who signs in before the local row exists gets `no_profile`. Provision the
+   account first, then ask them to sign in.
+4. **Verify** with them: `/api/me` returns the profile and capabilities, the first screen loads, and — for
    a company administrator — no other company's data is visible.
 
-Email delivery uses the Supabase built-in SMTP, which is rate limited to a few messages per hour: fine for
-onboarding one or two people, not for a bulk import.
+The `/users/invitations` endpoint remains in the API but returns `503 identity_not_configured` until the
+platform exposes user provisioning/invitation. The SPA no longer offers password reset or invitation
+screens; the platform login page owns credentials.
 
 ## 5. Verification (what "deployed" means)
 
@@ -166,21 +179,27 @@ onboarding one or two people, not for a bulk import.
 |---|---|
 | API process is up | `docker compose ps`, `/health/live` |
 | Database reachable and schema applied | `/health/ready` returns 200; it checks `app` schema presence |
-| Operational report reachable for the probe, and only there | On the droplet, `curl -fsS http://127.0.0.1:8081/health/ops` returns 200 JSON; `curl -s -o /dev/null -w '%{http_code}' https://138-197-15-40.sslip.io/health/ops` returns 404; `ss -ltn` shows `127.0.0.1:8081` and nothing else |
+| Operational report reachable for the probe, and only there | On the droplet, `curl -fsS http://127.0.0.1:8081/health/ops` returns 200 JSON; `curl -s -o /dev/null -w '%{http_code}' ${CONVENCIONES_PUBLIC_BASE_URL}/health/ops` returns 404; `ss -ltn` shows `127.0.0.1:8081` and nothing else |
 | Migrations applied | The deploy job fails if the migrator exits non-zero |
-| Web served | `curl -I https://138-197-15-40.sslip.io/` returns 200 with `text/html` |
-| TLS | Certificate issued by Let's Encrypt for `138-197-15-40.sslip.io`; port 80 answers 308 to HTTPS |
+| Web served | `curl -I ${CONVENCIONES_PUBLIC_BASE_URL}/` returns 200 with `text/html` |
+| TLS | The shared platform edge holds the certificate and redirects HTTP to HTTPS |
 | Auth works | Sign in through the SPA; `GET /api/me` returns the profile |
-| Uploads work | Upload a PDF; object appears in the `documents` bucket |
+| Uploads work | Upload a PDF; the API and worker share the `documents_data` volume |
 | Tenant isolation | Company A user cannot read company B documents or agreements |
-| No secrets in the bundle | `pnpm build` fails on a service-role marker; verified again in CI |
+| No secrets in the bundle | `pnpm build` fails on a server-only credential marker; verified again in CI |
 | No secrets in logs | The workflow never echoes secret values; `docker compose config` is not printed |
 | Container restart | `sudo reboot`; `docker compose ps` shows both services up (restart policy) |
-| Firewall | 22 and 80 opened by the bootstrap script; Docker publishes 443 (host UFW rule still pending). 8080 and 5432 closed |
+| Firewall | 22 is the deployment path; Convenciones publishes no 80/443 (the platform edge owns them) and no 5432. The API's loopback probe remains `127.0.0.1:8081` |
 
 ## 6. Rollback
 
 Automatic: a failed deploy restores the previous `.env` and starts the previous images.
+
+On the first deployment after the platform-edge cutover, the previous compose file still contains a
+`caddy` service. The rollback deliberately does **not** restore that compose file: it restores the
+previous `.env` and images under the current, Caddy-free compose, because starting the old Caddy
+would conflict with the platform edge on 80/443. The platform-edge route must remain in place for
+that rollback to be reachable.
 
 Manual:
 
@@ -238,14 +257,14 @@ remain open — see [pending owner sign-offs](owner-signoffs.md).
 
 ## 7. Known limitations
 
-1. **No domain of our own.** Staging is public at `https://138-197-15-40.sslip.io`, a name a wildcard
-   DNS service resolves to the droplet's IP; Let's Encrypt issues the certificate for that name. There
-   is no custom domain, so changing the IP changes the public hostname. A custom domain is a deployment
-   decision, not a code change.
-2. **Free Supabase tier pauses idle projects.** After about a week without use the project pauses and
-   the API returns 503 until it is resumed from the dashboard. Upgrade to Pro ($25/mo) to remove this.
-3. **Single droplet.** No redundancy; a reboot takes the service down for seconds. Backups exist only
-   in Supabase (Pro plan).
+1. **Shared platform edge.** The Convenciones hostname/path and its certificate are owned by the
+   platform edge, not by this stack. Route `web:80` on `nexolaboral-stage_platform-edge`; changing the
+   public hostname is a platform-edge decision, not a code change.
+2. **Platform database lifecycle.** Backups, upgrades and pausing are owned by the platform database
+   (or the dedicated PostgreSQL container); Convenciones owns no identity or storage project.
+3. **Single droplet.** No redundancy; a reboot takes the service down for seconds. Document bytes live
+   on the `documents_data` volume and must be included in the droplet/platform backup plan separately
+   from the database.
 4. **Tenant isolation is enforced by RLS** through `SET ROLE app_api`, not by a separate database user
    per tenant. The connection user is `postgres` (member of `app_api` and `anon`), and every request
    switches role; a code path that opened a connection without the interceptor would bypass RLS.
@@ -259,7 +278,6 @@ remain open — see [pending owner sign-offs](owner-signoffs.md).
 | Item | Cost |
 |---|---|
 | DigitalOcean Droplet 1 vCPU / 2 GB | **$12** |
-| Supabase Free | **$0** (Pro: $25) |
 | GitHub Actions (private repo, 2,000 min/month) | **$0** |
 | Domain | none (`sslip.io` subdomain; certificate via Let's Encrypt) |
-| **Total** | **$12/month** (or $37 with Supabase Pro) |
+| **Total** | **$12/month** plus the shared platform stack |

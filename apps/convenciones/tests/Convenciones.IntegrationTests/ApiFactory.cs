@@ -45,7 +45,7 @@ public sealed class ApiFactory(
         builder.UseSetting("Jwt:Issuer", TestAuth.Issuer);
         builder.UseSetting("Jwt:Audience", TestAuth.Audience);
         builder.UseSetting("Jwt:SigningKey", TestAuth.SigningKey);
-        builder.UseSetting("Documents:StorageRoot", StorageRoot);
+        builder.UseSetting("Documents:LocalRoot", StorageRoot);
 
         // Background sweeps are exercised deterministically by calling the store; a hosted interval would
         // race the tests.
@@ -66,7 +66,7 @@ public sealed class ApiFactory(
         }
 
         // The identity provider is stubbed the same way storage is: the orchestration is what these
-        // tests prove, and no test may reach a real Supabase project (#146a).
+        // tests prove, and no test may reach a real identity provider (#146a).
         if (auth is not null)
         {
             builder.ConfigureServices(services =>

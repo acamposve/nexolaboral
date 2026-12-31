@@ -17,26 +17,26 @@ must exactly equal the stage name, and the conversation approval is still requir
 | Workflow | Stage / input | Effect |
 |---|---|---|
 | `Deploy staging` | `confirm=deploy` | builds images, migrates, starts the stack with **`Worker__Enabled=false`** |
-| `Staging AI exercise` | `stage=provision`, `confirm=provision` | verifies private bucket, creates **ephemeral** Auth users, tenants, minimum role and quotas; stores passwords only on the droplet (`600`) |
+| `Staging AI exercise` | `stage=provision`, `confirm=provision` | creates the two tenants, minimum role and quotas for the **pre-provisioned** platform OIDC users; no credentials are stored on the droplet |
 | `Staging AI exercise` | `stage=queued-check`, `confirm=queued-check` | uploads the synthetic PDF, extracts, starts the run; asserts **Queued** with the worker off; A/B 404 checks |
 | `Staging AI exercise` | `stage=isolation-check`, `confirm=isolation-check` | uses the existing identities; B uploads/extracts one synthetic document; asserts exact 201/200 and reciprocal 200/404; no run for B |
 | `Staging AI exercise` | `stage=worker-enable`, `confirm=worker-enable`, `window_minutes=20` | starts the worker with an **ephemeral Compose override**, a mandatory UTC deadline and an independent watchdog; the main `.env` stays false |
 | `Staging AI exercise` | `stage=completed-check`, `confirm=completed-check` | waits for `Completed`, reads clauses, repeats A/B 404 checks |
 | `Staging AI exercise` | `stage=worker-disable`, `confirm=worker-disable` | stops the watchdog, removes the override, recreates the worker from the main compose and verifies env, restart policy and health |
-| `Staging AI exercise` | `stage=teardown`, `confirm=teardown` | disables the worker, deletes only this exercise's objects/users/tenants, removes state |
+| `Staging AI exercise` | `stage=teardown`, `confirm=teardown` | disables the worker, deletes only this exercise's document files/local accounts/tenants, removes state |
 
 Commands (only after the explicit window approval; do not chain them):
 
 ```bash
-gh workflow run deploy.yml --ref main -f confirm=deploy
-gh workflow run staging-exercise.yml --ref main -f stage=provision -f confirm=provision
-gh workflow run staging-exercise.yml --ref main -f stage=queued-check -f confirm=queued-check
-gh workflow run staging-exercise.yml --ref main -f stage=isolation-check -f confirm=isolation-check
-gh workflow run staging-exercise.yml --ref main -f stage=worker-enable -f confirm=worker-enable -f window_minutes=20 \
+gh workflow run convenciones-deploy.yml --ref main -f confirm=deploy
+gh workflow run convenciones-staging-exercise.yml --ref main -f stage=provision -f confirm=provision
+gh workflow run convenciones-staging-exercise.yml --ref main -f stage=queued-check -f confirm=queued-check
+gh workflow run convenciones-staging-exercise.yml --ref main -f stage=isolation-check -f confirm=isolation-check
+gh workflow run convenciones-staging-exercise.yml --ref main -f stage=worker-enable -f confirm=worker-enable -f window_minutes=20 \
   -f allowed_company_id="$AUTHORIZED_COMPANY_ID" -f allowed_document_id="$DOC_A" -f allowed_run_id="$RUN_A"
-gh workflow run staging-exercise.yml --ref main -f stage=completed-check -f confirm=completed-check
-gh workflow run staging-exercise.yml --ref main -f stage=worker-disable -f confirm=worker-disable
-gh workflow run staging-exercise.yml --ref main -f stage=teardown -f confirm=teardown
+gh workflow run convenciones-staging-exercise.yml --ref main -f stage=completed-check -f confirm=completed-check
+gh workflow run convenciones-staging-exercise.yml --ref main -f stage=worker-disable -f confirm=worker-disable
+gh workflow run convenciones-staging-exercise.yml --ref main -f stage=teardown -f confirm=teardown
 ```
 
 The IDs must identify an existing authorized company, its document and that document's run.
@@ -53,9 +53,10 @@ below are diagnostic references, not an alternative worker activation procedure.
 | Deployment name | Foundry portal → **ai-convenciones-hxetrj** → *Models + endpoints* → deployment `clauses-mistral` | GitHub **variable** `AZURE_AI_DEPLOYMENT` |
 | Document Intelligence endpoint | Azure Portal → resource **di-convenciones-hxetrj** → *Keys and Endpoint* (expected `https://di-convenciones-hxetrj.cognitiveservices.azure.com/`) | GitHub **variable** `DOCUMENT_INTELLIGENCE_ENDPOINT` |
 | Document Intelligence key | same page → *KEY 1* | GitHub **secret** `DOCUMENT_INTELLIGENCE_API_KEY` |
-| Supabase URL | Supabase → Project Settings → API → Project URL | already `vars.SUPABASE_URL` |
-| Supabase service key | Supabase → Project Settings → API → `service_role` secret | already `secrets.SUPABASE_SECRET_KEY` |
-| Bucket | Supabase → Storage → bucket **documents**, **Private** | already `Documents__Bucket=documents` |
+| Platform OIDC client id | Platform owner; register a public SPA client with redirect URI `<public-base>/auth/callback` | GitHub **variable** `CONVENCIONES_OIDC_CLIENT_ID` (environment `staging`) |
+| Platform OIDC redirect URI | Exact registered URI, e.g. `https://<public-base>/auth/callback` | GitHub **variable** `CONVENCIONES_OIDC_REDIRECT_URI` |
+| Convenciones database | PostgreSQL role/database on the platform cluster or a dedicated container | `CONVENCIONES_DB_HOST`, `CONVENCIONES_DB_PORT`, `CONVENCIONES_DB_NAME`, `CONVENCIONES_DB_USER`, `CONVENCIONES_DB_SSLMODE` (variables) and `CONVENCIONES_DB_PASSWORD` (secret) |
+| Platform OIDC user A/B | Platform provisioning (no user-provisioning API yet) | variables `STAGING_OIDC_USER_A_EMAIL`, `STAGING_OIDC_USER_A_SUB`, `STAGING_OIDC_USER_B_EMAIL`, `STAGING_OIDC_USER_B_SUB`; secrets `STAGING_OIDC_USER_A_PASSWORD`, `STAGING_OIDC_USER_B_PASSWORD` |
 | NexoLaboral platform base URL | Platform owner (F1 handoff) | GitHub **variable** `PLATFORM_ENTITLEMENTS_BASE_URL` (environment `staging`) |
 | NexoLaboral worker capability | Platform handoff; default `convenciones.worker.process` | GitHub **variable** `PLATFORM_ENTITLEMENTS_WORKER_CAPABILITY` (optional) |
 | NexoLaboral service token | Platform owner / secret manager (`v1.*` for `convenciones` + pilot tenant) | GitHub **secret** `PLATFORM_ENTITLEMENTS_SERVICE_TOKEN` or **variable** `PLATFORM_ENTITLEMENTS_SERVICE_TOKEN_FILE` for a mounted rotating file |
@@ -98,13 +99,16 @@ gh secret list  --env staging --repo acamposve/convencion-aspire-ai
 The deploy workflow writes `Worker__Enabled=false` on every deploy. Activate only through the scoped,
 time-bounded workflow (§5); do not edit the main `.env` to enable the worker.
 
-## 2. Verify the Supabase bucket
+## 2. Verify the platform OIDC client and local document volume
 
-1. Supabase Dashboard → **Storage**.
-2. If `documents` does not exist: **New bucket** → name `documents` → **Public bucket = OFF** → Create.
-3. If it exists: open it and confirm **Public = OFF**.
-4. Do not add a public read policy. The API/worker use the service key server-side; the frontend only
-   receives the anon key from `VITE_SUPABASE_ANON_KEY`, which is already separate.
+1. Confirm the platform OIDC public SPA client exists and allows the exact
+   `<public-base>/auth/callback` redirect URI, plus the post-logout URI `<public-base>/login`.
+2. Confirm the platform users named by `STAGING_OIDC_USER_A_*` and `STAGING_OIDC_USER_B_*` exist.
+   This build of the platform has no user-provisioning API; an operator provisions them before the
+   exercise.
+3. Confirm the Convenciones stack has the `documents_data` volume mounted at
+   `/var/lib/convenciones/documents` in both API and worker. The directory is private to the
+   containers; the browser never receives a storage key that it can fetch directly.
 
 ## 3. Deploy the configuration PR (after approval)
 
@@ -112,7 +116,7 @@ time-bounded workflow (§5); do not edit the main `.env` to enable the worker.
 2. Dispatch the deployment manually, only after the owner's explicit window approval:
 
 ```bash
-gh workflow run deploy.yml --ref main -f confirm=deploy
+gh workflow run convenciones-deploy.yml --ref main -f confirm=deploy
 ```
 
 3. Confirm the workflow emitted no “Azure AI settings are incomplete” warning; if it did, a variable or
@@ -120,7 +124,7 @@ gh workflow run deploy.yml --ref main -f confirm=deploy
 4. Confirm the API is healthy:
 
 ```bash
-curl -fsS http://138.197.15.40/health/ready
+curl -fsS "$CONVENCIONES_PUBLIC_BASE_URL/api/health/ready"
 ```
 
 4. Confirm the worker is **disabled**:
@@ -136,24 +140,27 @@ Do not print the contents of `.env`.
 
 ## 4. Create the two staging tenants
 
-### 4.1 Create the Auth users
+### 4.1 Use the pre-provisioned platform users
 
-Supabase Dashboard → **Authentication** → **Users** → **Add user** (twice), with fictional addresses,
-for example:
+Platform OIDC users are managed by the platform; Convenciones does not create, invite or delete them.
+Create two platform users through the platform's provisioning path, capture each `sub`, email and
+credential, and configure:
 
-- `tenant-a@staging.invalid` (password generated and stored in the password manager)
-- `tenant-b@staging.invalid`
+- variables `STAGING_OIDC_USER_A_EMAIL`, `STAGING_OIDC_USER_A_SUB`,
+  `STAGING_OIDC_USER_B_EMAIL`, `STAGING_OIDC_USER_B_SUB`;
+- secrets `STAGING_OIDC_USER_A_PASSWORD`, `STAGING_OIDC_USER_B_PASSWORD`.
 
-Enable **Auto Confirm User** so the password grant works. Copy each **User UID**.
+The `provision` stage creates the local Convenciones accounts with those subjects. It never stores or
+prints the passwords.
 
 ### 4.2 Run the tenant SQL
 
 Open [`staging-ai-tenants.sql`](staging-ai-tenants.sql), replace:
 
-- `USER_A_UUID` with the UID of `tenant-a@staging.invalid`
-- `USER_B_UUID` with the UID of `tenant-b@staging.invalid`
+- `USER_A_UUID` with `STAGING_OIDC_USER_A_SUB`
+- `USER_B_UUID` with `STAGING_OIDC_USER_B_SUB`
 
-Run it in Supabase → **SQL Editor**. The script creates two companies, their profiles, the `editor`
+Run it against the Convenciones database (for example through the database container). The script creates two companies, their profiles, the `editor`
 dedicated `ai_staging_tester` role (document read/write + clause read/process/review only) and the staging quota (5 documents / 100 pages / 500,000
 tokens). It is safe to re-run: inserts are idempotent.
 
@@ -169,18 +176,19 @@ worker by editing `.env` or running the default Compose service directly.
 
 ## 6. Exercise the happy path (tenant A)
 
-The API base is `http://138.197.15.40/api`. Staging is HTTP; only synthetic/authorized documents are
-allowed. TLS is required before real contracts.
+The API base is `${CONVENCIONES_PUBLIC_BASE_URL}/api`. Staging is HTTPS; only synthetic/authorized
+documents are allowed.
 
 ```bash
-export API=http://138.197.15.40/api
-export SUPABASE_URL=https://<project>.supabase.co
-read -rs SUPABASE_ANON_KEY
-read -rs PASSWORD_A
+export API="${CONVENCIONES_PUBLIC_BASE_URL}/api"
+export STAGING_OIDC_AUTHORITY=https://209-38-70-87.sslip.io
+export STAGING_OIDC_CLIENT_ID=...
+export STAGING_OIDC_REDIRECT_URI=...
+export SSH_TARGET=...
 
-TOKEN_A=$(curl -fsS -X POST "$SUPABASE_URL/auth/v1/token?grant_type=password" \
-  -H "apikey: $SUPABASE_ANON_KEY" -H "Content-Type: application/json" \
-  -d "{\"email\":\"tenant-a@staging.invalid\",\"password\":\"$PASSWORD_A\"}" | jq -r .access_token)
+# Reuses the same Authorization Code + PKCE login helper as the automated exercise.
+. scripts/staging/lib.sh
+TOKEN_A="$(api_token "$STAGING_OIDC_USER_A_EMAIL" "$STAGING_OIDC_USER_A_PASSWORD")"
 ```
 
 Upload a **synthetic or explicitly authorized** PDF:
@@ -278,7 +286,7 @@ Abort the exercise and disable the worker immediately if:
 
 - any cross-tenant request returns 200 or non-404;
 - a secret appears in a log, response or commit;
-- the bucket is public;
+- the document volume is not private to the API/worker;
 - the worker logs a provider error that mentions an unexpected endpoint or key;
 - the document is not synthetic/authorized.
 
@@ -292,8 +300,8 @@ which closed #133.
 
 ### Removed
 
-- Every storage object of both exercise companies, through the storage API, counted against the document
-  count.
+- Every document file of both exercise companies, removed from the local volume and counted against
+  the document count.
 - In one transaction: `ai_usage_record`, `ai_budget`, `ai_budget_shadow`, `ai_budget_reservation`,
   `ai_budget_audit`, `clause_classification`, `extracted_clause`, `processing_attempt`, `processing_run`,
   `document_text`, `document_object_deletion`, `agreement_clause`, `agreement`, `document`,
@@ -304,8 +312,8 @@ which closed #133.
   `.staging-ai` itself, so this `rm -rf` only removes the exercise's state.
 
 Counts read back after that run, for the two exercise companies: companies 0, documents 0, runs 0, attempts
-0, extracted clauses 0, document text 0, quotas 0. The two prefixes those companies had in the `documents`
-bucket are gone and only `Empresa Demo`'s remains. `Empresa Demo`'s four documents were not touched, which is
+0, extracted clauses 0, document text 0, quotas 0. The two prefixes those companies had in the document
+volume are gone and only `Empresa Demo`'s remains. `Empresa Demo`'s four documents were not touched, which is
 correct: this stage only knows the companies in its own state file, and classifying that tenant is #140.
 
 ### Survives on purpose
@@ -313,11 +321,12 @@ correct: this stage only knows the companies in its own state file, and classify
 | What | State after the run | Why it stays |
 |---|---|---|
 | `platform.audit_entry` | the exercise's audit rows remain, with `actor_id` null where they named a removed account | the table is append-only, by design and by constitution; the guard trigger permits only the actor-detach shape (issue #47) |
+| Platform OIDC identities | the two pre-provisioned users remain in the platform | identities are platform-owned and reused; no user-provisioning admin API exists in this cut |
 
-The exercise accounts are now removed with the rest of the tenant (issue #47): the audit guard
+The local exercise accounts are now removed with the rest of the tenant (issue #47): the audit guard
 permits exactly the internal `actor_id -> null` update that `user_account.actor_id ON DELETE SET NULL`
-fires, so the delete succeeds while the audit content stays immutable. The Supabase Auth accounts are
-deleted through the admin API in the same run.
+fires, so the delete succeeds while the audit content stays immutable. The pre-provisioned platform
+OIDC identities survive the exercise and are reused by the next run.
 
 ### What those 22 documents were
 
@@ -357,4 +366,3 @@ select (select count(*) from platform.user_account) as accounts,
 
 A published agreement from a stale exercise would still be visible in the public portal, which is why the
 exercise never publishes anything (#47 owns that flow).
-

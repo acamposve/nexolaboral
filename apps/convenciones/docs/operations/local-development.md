@@ -66,10 +66,15 @@ any password out of the repository, scripts and shell history.
 # Trust authentication: the container requires no password, so none appears here.
 $env:ConnectionStrings__convenciones = 'Host=localhost;Port=55432;Database=convenciones;Username=postgres'
 $env:MIGRATIONS_PATH = (Resolve-Path ./supabase/migrations).Path
+$env:Documents__LocalRoot = (Join-Path $PWD '.local-documents')
 ```
 
 The API reads `ConnectionStrings:convenciones`. It has **no default** and fails fast at startup when
 the value is missing, so a misconfigured host never serves requests it cannot fulfil.
+
+The API also requires JWT validation settings: `Jwt__Issuer`, `Jwt__Audience` and either
+`Jwt__SigningKey` (local development token) or `Jwt__MetadataAddress` (platform OIDC discovery).
+The SPA's `VITE_OIDC_*` values are documented in the [web README](../../src/Convenciones.Web/README.md).
 
 ### 3.3 Apply the schema and reference data
 

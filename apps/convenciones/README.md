@@ -18,7 +18,7 @@ legislation, tracking the negotiation that produced them, and publishing the res
 |---|---|
 | MVP workflows (T1–T14) | implemented and tested: documents and processing, agreements/clauses, comparison, legal library, negotiation, publishing/portal, administration/audit, web client |
 | CI (T15) | green on `main` (`aab93bc`, run [46169065648](https://github.com/acamposve/convencion-aspire-ai/actions/runs/46169065648)): Release build with warnings as errors, unit/integration/architecture tests on real PostgreSQL containers, migrations and seed on a fresh database, web typecheck/tests/build with bundle scan, secret scan |
-| Staging (T18) | live at <https://138-197-15-40.sslip.io> (Caddy terminates TLS; port 80 redirects); AI worker `Worker__Enabled=false` by default; last deploy 2026-11-29 at `aab93bc` (run [46253191424](https://github.com/acamposve/convencion-aspire-ai/actions/runs/46253191424)), whose release smoke gate passed (run [46253394022](https://github.com/acamposve/convencion-aspire-ai/actions/runs/46253394022)) |
+| Staging (T18) | previous deployment at <https://138-197-15-40.sslip.io>; this branch moves TLS to the shared platform edge, identity to platform OIDC and documents to a local volume. Deployment remains manual and gated; AI worker `Worker__Enabled=false` by default |
 | Production-v1 remediation (P1/P2) | implemented and merged; the AI quality gate (P1-006) is still open — see [the task index](docs/tasks/README.md#production-readiness-remediation-production-v1-audit) |
 | Production | **not approved.** No production environment, no real contract data, no signed release gate |
 | Open decisions | [pending owner sign-offs](docs/operations/owner-signoffs.md) |
@@ -37,11 +37,11 @@ practice that conflicts with it is a defect, not a preference.
 |---|---|
 | Backend | C# / ASP.NET Core on .NET |
 | Orchestration & observability | .NET Aspire |
-| Database | PostgreSQL on Supabase |
+| Database | PostgreSQL (platform cluster or a dedicated container) |
 | Data access | Entity Framework Core + Npgsql |
 | Frontend | React + Vite + Material UI (MUI) |
 | Styling | MUI only — **no Tailwind CSS** |
-| Identity & storage | Supabase Auth, Storage, and Row Level Security |
+| Identity & storage | Platform OIDC (Authorization Code + PKCE); local document storage on a private volume |
 | CI | GitHub Actions |
 
 Architecture: a **modular monolith** with Clean Architecture and feature-oriented slices —
@@ -126,13 +126,14 @@ dotnet run --project src/Convenciones.Api
 cd src/Convenciones.Web
 pnpm install
 cp .env.example .env.local    # set VITE_API_BASE_URL to the API address
+                              # and the VITE_OIDC_* values
 pnpm dev                      # http://localhost:5173
 ```
 
-The API validates JWTs on every request; `Jwt:Issuer`, `Jwt:Audience` and a signing key or JWKS
-metadata must be configured (T2). Without them — on a fresh local checkout, for example — the sign-in
-screen reports `auth_not_configured` rather than pretending to authenticate. On staging Supabase Auth
-is provisioned and sign-in is verified. See the
+The API validates JWTs on every request; `Jwt:Issuer`, `Jwt:Audience` and a signing key or the platform
+OIDC metadata must be configured (T2). Without them — on a fresh local checkout, for example — the
+sign-in screen reports `auth_not_configured` rather than pretending to authenticate. On staging the
+platform OIDC provider is the identity source. See the
 [web README](src/Convenciones.Web/README.md) for the client's configuration, security notes and
 limitations.
 
@@ -149,4 +150,3 @@ The legacy tree is no longer in the repository. [docs/legacy/README.md](docs/leg
 describes what it contained and why the analysis is retained;
 [docs/operations/legacy-removal.md](docs/operations/legacy-removal.md) records the removal, the
 credential inventory, the decommissioning decision and what deletion does not fix.
-

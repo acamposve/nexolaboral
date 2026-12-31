@@ -1,8 +1,7 @@
 -- =====================================================================================
 -- Staging-only: two isolated tenants for the AI exercise (#47/#52)
 --
--- BEFORE RUNNING: replace USER_A_UUID and USER_B_UUID with the Supabase Auth user UIDs
--- (Authentication -> Users). Run in Supabase -> SQL Editor as the project owner.
+-- BEFORE RUNNING: replace USER_A_UUID and USER_B_UUID with the platform OIDC user subjects.
 -- Do not run against production. Do not put real contract data here.
 -- =====================================================================================
 
@@ -17,7 +16,7 @@ insert into app.company (id, name)
 values ('b0000000-0000-4000-8000-000000000002', 'Staging Tenant B')
 on conflict (id) do update set name = excluded.name;
 
--- Platform identity mirrors each Supabase Auth user.
+-- Platform identity mirrors each platform OIDC user.
 insert into platform.user_account (id, email, display_name)
 values
     ('USER_A_UUID', 'tenant-a@staging.invalid', 'Staging Tenant A'),

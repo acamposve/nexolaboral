@@ -60,16 +60,25 @@ jobs:
     environment: staging
     timeout-minutes: 40
     env:
-      SUPABASE_URL: ${{ vars.SUPABASE_URL }}
-      SUPABASE_ANON_KEY: ${{ vars.SUPABASE_PUBLISHABLE_KEY }}
-      SUPABASE_SERVICE_KEY: ${{ secrets.SUPABASE_SECRET_KEY }}
-      SUPABASE_DB_HOST: ${{ vars.SUPABASE_DB_HOST }}
-      SUPABASE_DB_PORT: ${{ vars.SUPABASE_DB_PORT }}
-      SUPABASE_DB_NAME: ${{ vars.SUPABASE_DB_NAME }}
-      SUPABASE_DB_USER: ${{ vars.SUPABASE_DB_USER }}
-      SUPABASE_DB_PASSWORD: ${{ secrets.SUPABASE_DB_PASSWORD }}
+      CONVENCIONES_DB_HOST: ${{ vars.CONVENCIONES_DB_HOST }}
+      CONVENCIONES_DB_PORT: ${{ vars.CONVENCIONES_DB_PORT }}
+      CONVENCIONES_DB_NAME: ${{ vars.CONVENCIONES_DB_NAME }}
+      CONVENCIONES_DB_USER: ${{ vars.CONVENCIONES_DB_USER }}
+      CONVENCIONES_DB_PASSWORD: ${{ secrets.CONVENCIONES_DB_PASSWORD }}
+      CONVENCIONES_DB_SSLMODE: ${{ vars.CONVENCIONES_DB_SSLMODE }}
+      CONVENCIONES_DB_CONTAINER: ${{ vars.CONVENCIONES_DB_CONTAINER }}
+      DOCUMENTS_LOCAL_ROOT: /var/lib/convenciones/documents
       SSH_TARGET: ${{ vars.SSH_USER }}@${{ vars.SSH_HOST }}
-      STAGING_API_URL: https://209-38-70-87.sslip.io/api
+      STAGING_API_URL: ${{ vars.CONVENCIONES_PUBLIC_BASE_URL }}/api
+      STAGING_OIDC_AUTHORITY: https://209-38-70-87.sslip.io
+      STAGING_OIDC_CLIENT_ID: ${{ vars.CONVENCIONES_OIDC_CLIENT_ID }}
+      STAGING_OIDC_REDIRECT_URI: ${{ vars.CONVENCIONES_OIDC_REDIRECT_URI }}
+      STAGING_OIDC_USER_A_EMAIL: ${{ vars.STAGING_OIDC_USER_A_EMAIL }}
+      STAGING_OIDC_USER_A_SUB: ${{ vars.STAGING_OIDC_USER_A_SUB }}
+      STAGING_OIDC_USER_A_PASSWORD: ${{ secrets.STAGING_OIDC_USER_A_PASSWORD }}
+      STAGING_OIDC_USER_B_EMAIL: ${{ vars.STAGING_OIDC_USER_B_EMAIL }}
+      STAGING_OIDC_USER_B_SUB: ${{ vars.STAGING_OIDC_USER_B_SUB }}
+      STAGING_OIDC_USER_B_PASSWORD: ${{ secrets.STAGING_OIDC_USER_B_PASSWORD }}
       WINDOW_MINUTES: ${{ github.event.inputs.window_minutes }}
       ALLOWED_DOCUMENT_ID: ${{ github.event.inputs.allowed_document_id }}
       ALLOWED_RUN_ID: ${{ github.event.inputs.allowed_run_id }}

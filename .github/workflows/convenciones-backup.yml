@@ -6,8 +6,8 @@ name: Convenciones backup (production database)
 #
 # Two independent locks keep this away from staging:
 #   1. the schedule does nothing unless the repository variable BACKUP_ENABLED is 'true';
-#   2. the backup job refuses any target whose host is not BACKUP_EXPECTED_DB_HOST, and refuses the staging
-#      project by name (scripts/backup/assert-target.sh), before the dump reads a row.
+#   2. the backup job refuses any target whose host is not BACKUP_EXPECTED_DB_HOST
+#      (scripts/backup/assert-target.sh), before the dump reads a row.
 #
 # The self-test runs the same pipeline against a disposable PostgreSQL container on the runner. It needs no
 # bucket, no real database and no secret, and it is the way to prove the pipeline after a change.
@@ -72,7 +72,7 @@ jobs:
         with:
           dotnet-version: 11.0.x
 
-      - name: The target guard refuses staging
+      - name: The target guard refuses any other host
         run: bash tests/backup/assert-target.test.sh
 
       - name: Apply the schema to the disposable database

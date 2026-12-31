@@ -5,7 +5,8 @@ set -euo pipefail
 # shellcheck source=scripts/staging/lib.sh
 . "$(dirname "$0")/lib.sh"
 
-require_env SUPABASE_URL SUPABASE_ANON_KEY SUPABASE_SERVICE_KEY SSH_TARGET STAGING_API_URL
+require_env STAGING_OIDC_AUTHORITY STAGING_OIDC_CLIENT_ID STAGING_OIDC_REDIRECT_URI \
+  STAGING_OIDC_USER_A_PASSWORD STAGING_OIDC_USER_B_PASSWORD SSH_TARGET STAGING_API_URL
 state_exists || { echo "run the provision stage first" >&2; exit 2; }
 load_state
 [ -n "${DOC_A:-}" ] || { echo "DOC_A is missing from state; run queued-check first" >&2; exit 2; }
@@ -26,8 +27,8 @@ require_code() {
   printf '| %s | %s | %s |\n' "$label" "$code" "$expected" >>"${GITHUB_STEP_SUMMARY:-/dev/null}"
 }
 
-TOKEN_A="$(api_token "$EMAIL_A" "$PASSWORD_A")"
-TOKEN_B="$(api_token "$EMAIL_B" "$PASSWORD_B")"
+TOKEN_A="$(api_token "$EMAIL_A" "$STAGING_OIDC_USER_A_PASSWORD")"
+TOKEN_B="$(api_token "$EMAIL_B" "$STAGING_OIDC_USER_B_PASSWORD")"
 
 BODY="$(mktemp)"
 chmod 600 "$BODY"

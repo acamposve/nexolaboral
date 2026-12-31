@@ -1,8 +1,8 @@
 namespace Convenciones.Documents;
 
 /// <summary>
-/// Where document bytes live. The port exists so the working adapter is replaceable without the API
-/// knowing: a private directory today, Supabase Storage once a project is approved (T18).
+/// Where document bytes live. The port keeps the private local directory replaceable without the API
+/// knowing the deployment detail.
 /// </summary>
 /// <remarks>
 /// Deliberately has no method that returns a public URL. Downloads are served by the API after a

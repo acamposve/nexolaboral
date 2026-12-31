@@ -16,7 +16,6 @@ trap 'rm -rf "$work"' EXIT
 
 cp "$repo_root/deploy/docker-compose.yml" "$work/docker-compose.yml"
 cp "$repo_root/deploy/docker-compose.worker-on.yml" "$work/docker-compose.worker-on.yml"
-cp "$repo_root/deploy/Caddyfile" "$work/Caddyfile"
 cat > "$work/.env" <<'ENV'
 IMAGE_TAG=guard-test
 API_IMAGE=ghcr.io/example/api:guard-test

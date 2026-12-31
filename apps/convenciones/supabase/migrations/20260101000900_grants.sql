@@ -3,17 +3,17 @@
 --
 -- Three database roles, each with a distinct job:
 --
---   anon          Supabase's unauthenticated role. Reads ONLY the public portal projection.
+--   anon          Unauthenticated role. Reads ONLY the public portal projection.
 --                 Row visibility is narrowed further by RLS policies in the next migration.
---   authenticated Supabase's signed-in role. Reads business data. Holds NO write privilege:
+--   authenticated Signed-in role. Reads business data. Holds NO write privilege:
 --                 every write goes through the API, which is the only component that sanitises
 --                 rich text, validates documents and writes audit entries.
 --   app_api       the API's own role. The only role with DML. Still subject to RLS, so a missing
 --                 capability check in application code is caught by the database.
 --
--- The roles are created conditionally because Supabase already provides anon and authenticated,
--- while a plain PostgreSQL instance (used to validate this schema) does not. Creating them when
--- absent is what makes the same migration files run on both.
+-- The roles are created conditionally because a hosted deployment may already provide anon and
+-- authenticated, while a plain PostgreSQL instance (used to validate this schema) does not.
+-- Creating them when absent is what makes the same migration files run on both.
 -- =====================================================================================
 
 do $$
@@ -27,8 +27,8 @@ begin
     if not exists (select 1 from pg_roles where rolname = 'app_api') then
         create role app_api nologin noinherit;
     end if;
-    -- The API connects as postgres through the session pooler and switches role per request.
-    -- On PostgreSQL 16+ a role that creates another is not guaranteed SET membership, so grant it
+    -- The API connects as the configured database user and switches role per request. On
+    -- PostgreSQL 16+ a role that creates another is not guaranteed SET membership, so grant it
     -- explicitly when it is missing. Harmless where postgres already has it.
     if exists (select 1 from pg_roles where rolname = 'postgres') then
         if not pg_has_role('postgres', 'app_api', 'MEMBER') then

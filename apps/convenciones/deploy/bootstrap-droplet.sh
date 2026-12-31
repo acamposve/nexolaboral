@@ -51,11 +51,10 @@ sed -i 's/^#\?KbdInteractiveAuthentication.*/KbdInteractiveAuthentication no/' /
 sed -i 's/^#\?PermitRootLogin.*/PermitRootLogin prohibit-password/' /etc/ssh/sshd_config
 systemctl reload ssh
 
-echo "== firewall: 22 and 80 only =="
+echo "== firewall: 22 only (the shared platform edge owns 80/443) =="
 ufw default deny incoming
 ufw default allow outgoing
 ufw allow 22/tcp
-ufw allow 80/tcp
 ufw --force enable
 
 echo "== automatic security upgrades =="

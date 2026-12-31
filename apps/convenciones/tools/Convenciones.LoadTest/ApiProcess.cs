@@ -65,7 +65,7 @@ public sealed class ApiProcess : IAsyncDisposable
         startInfo.Environment["Jwt__Issuer"] = jwtIssuer;
         startInfo.Environment["Jwt__Audience"] = jwtAudience;
         startInfo.Environment["Jwt__SigningKey"] = jwtSigningKey;
-        startInfo.Environment["Documents__StorageRoot"] = storageRoot;
+        startInfo.Environment["Documents__LocalRoot"] = storageRoot;
         startInfo.Environment["Documents__DeletionIntervalSeconds"] = "0";
         startInfo.Environment["Operations__MetricsIntervalSeconds"] = "300";
         startInfo.Environment["Logging__LogLevel__Default"] = "Warning";

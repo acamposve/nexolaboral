@@ -19,6 +19,11 @@ public static class WorkerComposition
         IConfiguration configuration,
         string connectionString)
     {
+        var storageRoot = configuration["Documents:LocalRoot"]
+            ?? configuration["Documents:StorageRoot"]
+            ?? "/tmp/documents";
+        services.AddSingleton<IDocumentStorage>(new LocalDocumentStorage(storageRoot));
+
         var aiEndpoint = configuration["AzureAi:Endpoint"];
         var documentEndpoint = configuration["DocumentIntelligence:Endpoint"];
         var apiKey = configuration["AzureAi:ApiKey"];
@@ -54,26 +59,6 @@ public static class WorkerComposition
             PollIntervalMilliseconds = ReadInt(configuration, "DocumentIntelligence:PollIntervalMilliseconds", 1000),
             MinCharactersPerPage = ReadInt(configuration, "DocumentIntelligence:MinCharactersPerPage", 50),
         });
-
-        if (!string.IsNullOrWhiteSpace(configuration["Documents:SupabaseUrl"])
-            && !string.IsNullOrWhiteSpace(configuration["Documents:SupabaseSecretKey"])
-            && !string.IsNullOrWhiteSpace(configuration["Documents:Bucket"]))
-        {
-            var supabaseUrl = configuration["Documents:SupabaseUrl"]!;
-            var supabaseSecretKey = configuration["Documents:SupabaseSecretKey"]!;
-            services.AddHttpClient<IDocumentStorage, SupabaseDocumentStorage>(client =>
-            {
-                client.BaseAddress = new Uri($"{supabaseUrl.TrimEnd('/')}/storage/v1/");
-                client.DefaultRequestHeaders.Add("apikey", supabaseSecretKey);
-                client.DefaultRequestHeaders.Authorization =
-                    new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", supabaseSecretKey);
-            });
-        }
-        else
-        {
-            services.AddSingleton<IDocumentStorage>(
-                new LocalDocumentStorage(configuration["Documents:StorageRoot"] ?? "/tmp/documents"));
-        }
 
         services.AddSingleton<IClauseStore>(new NpgsqlClauseStore(connectionString));
         var financialBudget = new FinancialBudgetStore(connectionString);

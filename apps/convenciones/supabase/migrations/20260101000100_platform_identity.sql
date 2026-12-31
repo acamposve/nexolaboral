@@ -1,7 +1,7 @@
 -- =====================================================================================
 -- 20260101000100 — platform: identity, roles and capabilities
 --
--- Identity is delegated to Supabase Auth (approved architecture: security-model §2.1). This
+-- Identity is delegated to the platform OIDC provider (approved architecture: security-model §2.1). This
 -- schema therefore stores NO password, hash, salt or reset token. It stores the authorisation
 -- record: who may do what, plus blocking and expiry.
 --
@@ -10,11 +10,11 @@
 -- =====================================================================================
 
 -- -------------------------------------------------------------------------------------
--- user_account — mirrors a Supabase Auth user
+-- user_account — mirrors a platform OIDC user
 --
--- Deliberately NO foreign key to auth.users(id): that schema is managed by Supabase, is absent
--- from a plain PostgreSQL instance (which is how this schema is validated), and would couple our
--- migrations to a Supabase-internal table. The referential expectation is enforced by the
+-- Deliberately NO foreign key to a provider-owned identity table: that schema is managed outside
+-- this database, is absent from a plain PostgreSQL instance (which is how this schema is validated),
+-- and would couple our migrations to a provider-internal table. The referential expectation is enforced by the
 -- application on provisioning, and documented in docs/database/target-schema.md §7.
 -- -------------------------------------------------------------------------------------
 create table platform.user_account (
@@ -36,7 +36,7 @@ create table platform.user_account (
 create unique index user_account_email_key on platform.user_account (lower(email));
 
 comment on table  platform.user_account is
-  'Authorisation record for a Supabase Auth user. id equals the JWT sub claim.';
+  'Authorisation record for a platform OIDC user. id equals the JWT sub claim.';
 comment on column platform.user_account.expires_on is
   'Optional account expiry. Enforced on every request by platform.is_active_user(); '
   'legacy enforced expiry in one view only, with a hand-rolled and fatally broken check.';

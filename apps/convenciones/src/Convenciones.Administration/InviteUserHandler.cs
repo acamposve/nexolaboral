@@ -8,7 +8,8 @@ namespace Convenciones.Administration;
 /// </summary>
 /// <remarks>
 /// <para>
-/// The order is forced: the platform rows need the subject, and the subject comes from the provider.
+/// The order is forced: the platform rows need the subject, and the subject comes from the identity
+/// provider.
 /// That leaves a window where an identity exists without an account; the compensation closes it, and if
 /// the compensation itself fails, the subject is reported so the endpoint can log it as
 /// <c>identity_orphan</c> instead of pretending nothing happened.

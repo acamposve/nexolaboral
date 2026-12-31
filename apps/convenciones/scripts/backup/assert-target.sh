@@ -1,9 +1,8 @@
 #!/usr/bin/env bash
 # Refuses a backup target that is not the explicitly configured production host.
 #
-# Runs before the dump reads anything. Two independent refusals:
-#   * the connection string must carry a host, and it must equal the expected host exactly;
-#   * the staging project is refused by name, so a copy-pasted secret cannot turn this into a staging dump.
+# Runs before the dump reads anything. The connection string must carry a host, and it must equal the
+# explicitly configured production host exactly.
 #
 # Usage: assert-target.sh <connection-string> <expected-host>
 set -euo pipefail
@@ -18,12 +17,6 @@ fail() {
 
 [ -n "$connection" ] || fail "no connection string was provided"
 [ -n "$expected" ] || fail "the expected host is not configured (BACKUP_EXPECTED_DB_HOST)"
-
-# The staging project. Its presence anywhere in the connection string is a refusal, whatever else matches.
-staging_marker="ckvsbwbnhpvwdbpnyxgs"
-case "$(printf '%s' "$connection" | tr '[:upper:]' '[:lower:]')" in
-  *"$staging_marker"*) fail "this is the staging project ($staging_marker), not production" ;;
-esac
 
 # Host out of a key/value connection string (Host=… / Server=…), or out of a URI (postgres://user@host:port/db).
 host=""
