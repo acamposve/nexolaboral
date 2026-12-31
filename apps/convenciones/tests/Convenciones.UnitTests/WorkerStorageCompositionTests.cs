@@ -9,8 +9,10 @@ namespace Convenciones.UnitTests;
 
 public sealed class WorkerStorageCompositionTests
 {
-    [Fact]
-    public async Task Storage_uses_the_configured_local_root()
+    [Theory]
+    [InlineData("Documents:LocalRoot")]
+    [InlineData("Documents:StorageRoot")]
+    public async Task Storage_uses_the_configured_root(string configurationKey)
     {
         var root = Path.Combine(Path.GetTempPath(), $"convenciones-storage-{Guid.NewGuid():N}");
 
@@ -24,7 +26,7 @@ public sealed class WorkerStorageCompositionTests
                     ["AzureAi:ApiKey"] = string.Join("-", "test", "value"),
                     ["DocumentIntelligence:Endpoint"] = "https://example.cognitiveservices.azure.com/",
                     ["DocumentIntelligence:ApiKey"] = string.Join("-", "test", "value"),
-                    ["Documents:LocalRoot"] = root,
+                    [configurationKey] = root,
                 })
                 .Build();
             var services = new ServiceCollection();
@@ -49,5 +51,21 @@ public sealed class WorkerStorageCompositionTests
                 Directory.Delete(root, recursive: true);
             }
         }
+    }
+
+    [Fact]
+    public void Storage_fails_fast_when_no_root_is_configured()
+    {
+        var configuration = new ConfigurationBuilder().Build();
+        var services = new ServiceCollection();
+
+        var exception = Should.Throw<InvalidOperationException>(() =>
+            WorkerComposition.AddProcessingStage(
+                services,
+                configuration,
+                "Host=localhost;Database=test;Username=test;Password=test"));
+
+        exception.Message.ShouldContain("Documents:LocalRoot");
+        exception.Message.ShouldContain("Documents:StorageRoot");
     }
 }

@@ -24,8 +24,8 @@ export interface AuthClient {
   signOut(): Promise<void>;
   getAccessToken(): Promise<string | null>;
   /**
-   * Consumes an OIDC callback. Returns true only when the URL belongs to this client's redirect URI
-   * and carried a code or an error; unrelated URLs are a no-op.
+   * Consumes an OIDC callback. Returns true only when the URL has the exact origin and pathname of
+   * this client's redirect URI and carried a code or an error; unrelated URLs are a no-op.
    */
   completeAuthRedirect(url: string): Promise<boolean>;
   getUserInfo(): Promise<OidcUserInfo | null>;
@@ -156,9 +156,9 @@ export class OidcAuthClient implements AuthClient {
 
   async completeAuthRedirect(url: string): Promise<boolean> {
     const parsed = new URL(url);
-    const callbackPath = new URL(this.redirectUri).pathname;
+    const callback = new URL(this.redirectUri);
 
-    if (parsed.pathname !== callbackPath) {
+    if (parsed.origin !== callback.origin || parsed.pathname !== callback.pathname) {
       return false;
     }
 
