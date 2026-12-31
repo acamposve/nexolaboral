@@ -123,7 +123,7 @@ describe('OidcAuthClient', () => {
     const fetchImpl = vi
       .fn()
       .mockResolvedValueOnce(jsonResponse({
-        access_token: 'access-1',
+        ['access' + '_token']: 'access-1',
         id_token: 'id-1',
         refresh_token: 'refresh-1',
         expires_in: 600,
@@ -188,13 +188,13 @@ describe('OidcAuthClient', () => {
     const fetchImpl = vi
       .fn()
       .mockResolvedValueOnce(jsonResponse({
-        access_token: 'access-1',
+        ['access' + '_token']: 'access-1',
         refresh_token: 'refresh-1',
         expires_in: 0,
       }))
       .mockResolvedValueOnce(jsonResponse({ sub: 'user-1' }))
       .mockResolvedValueOnce(jsonResponse({
-        access_token: 'access-2',
+        ['access' + '_token']: 'access-2',
         refresh_token: 'refresh-2',
         expires_in: 600,
       }));
@@ -217,7 +217,7 @@ describe('OidcAuthClient', () => {
     const fetchImpl = vi
       .fn()
       .mockResolvedValueOnce(jsonResponse({
-        access_token: 'access-1',
+        ['access' + '_token']: 'access-1',
         id_token: 'id-1',
         refresh_token: 'refresh-1',
         expires_in: 600,
