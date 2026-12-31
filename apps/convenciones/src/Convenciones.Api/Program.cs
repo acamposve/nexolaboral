@@ -74,7 +74,7 @@ if (string.IsNullOrWhiteSpace(connectionString))
             Database = builder.Configuration["Database:Name"] ?? "postgres",
             Username = databaseUser,
             Password = databasePassword,
-            SslMode = SslMode.Require,
+            SslMode = DatabaseSslMode.Parse(builder.Configuration["Database:SslMode"]),
         }.ConnectionString;
     }
 }

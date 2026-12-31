@@ -307,7 +307,7 @@ public static class AdministrationEndpoints
         {
             return Conflict("That subject is already provisioned.");
         }
-        catch (DbUpdateException exception) when (IsForeignKeyViolation(exception))
+        catch (DbUpdateException exception) when (IsForeignKeyOrRestrictViolation(exception))
         {
             return Conflict("The row is still referenced elsewhere or points at something missing.");
         }
@@ -341,8 +341,8 @@ public static class AdministrationEndpoints
     private static bool IsUniqueViolation(DbUpdateException exception) =>
         exception.InnerException is PostgresException { SqlState: "23505" };
 
-    private static bool IsForeignKeyViolation(DbUpdateException exception) =>
-        exception.InnerException is PostgresException { SqlState: "23503" };
+    private static bool IsForeignKeyOrRestrictViolation(DbUpdateException exception) =>
+        exception.InnerException is PostgresException { SqlState: "23503" or "23001" };
 
     private static IResult Forbidden(string? detail = null) =>
         Results.Problem(
