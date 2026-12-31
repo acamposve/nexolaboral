@@ -11,7 +11,8 @@ public sealed record BackupManifest(
     string? MigrationVersion,
     string SchemaFingerprint,
     IReadOnlyList<BackupTableEntry> Tables,
-    BackupStorageManifest? Storage);
+    BackupStorageManifest? Storage,
+    string? Commit = null);
 
 public sealed record BackupTableEntry(
     string Schema,
@@ -20,7 +21,7 @@ public sealed record BackupTableEntry(
     long Bytes,
     string Sha256);
 
-public sealed record BackupStorageManifest(IReadOnlyList<BackupStorageEntry> Files);
+public sealed record BackupStorageManifest(IReadOnlyList<BackupStorageEntry> Files, int FileCount = 0);
 
 public sealed record BackupStorageEntry(string Path, long Bytes, string Sha256);
 
@@ -42,6 +43,7 @@ public sealed record CheckReport(
     IReadOnlyList<string> ReferentialViolations,
     IReadOnlyList<string> MissingObjects,
     IReadOnlyList<string> OrphanObjects,
+    IReadOnlyList<string> ChecksumMismatches,
     IReadOnlyList<string> IncompleteTables,
     bool FailedRestore,
     bool Passed);

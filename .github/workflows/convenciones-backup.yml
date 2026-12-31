@@ -1,8 +1,7 @@
-name: Convenciones backup (production database)
+name: Convenciones backup (production database and documents)
 
-# Phase 1 of docs/proposals/daily-backup-job.md — the DATABASE ONLY. Document storage is Phase 4 and is
-# deliberately out of this pipeline: `create` runs without `--storage-root`, so no document can enter the
-# artifact.
+# Backs up the production database and the document volume as one set. The set contains per-table CSV,
+# the document files and a manifest with the commit, storage file count and per-file SHA-256 values.
 #
 # Two independent locks keep this away from staging:
 #   1. the schedule does nothing unless the repository variable BACKUP_ENABLED is 'true';
@@ -10,7 +9,10 @@ name: Convenciones backup (production database)
 #      (scripts/backup/assert-target.sh), before the dump reads a row.
 #
 # The self-test runs the same pipeline against a disposable PostgreSQL container on the runner. It needs no
-# bucket, no real database and no secret, and it is the way to prove the pipeline after a change.
+# bucket, no real database and no secret, and it is the way to prove the pipeline after a change. The
+# production job requires the backup runner to have `convenciones_documents_data` mounted at
+# `BACKUP_STORAGE_ROOT` (default `/var/lib/convenciones/documents`); it refuses to take a database-only
+# backup when that directory is missing.
 
 on:
   schedule:
@@ -19,7 +21,7 @@ on:
   workflow_dispatch:
     inputs:
       mode:
-        description: 'selftest validates the pipeline against a disposable local database; backup dumps the configured target'
+        description: 'selftest validates the pipeline against a disposable local database; backup dumps the configured target and document volume'
         type: choice
         options: [selftest, backup]
         default: selftest
@@ -37,7 +39,7 @@ defaults:
 
 jobs:
   selftest:
-    name: Pipeline self-test (synthetic database)
+    name: Pipeline self-test (synthetic database and documents)
     if: github.event_name == 'workflow_dispatch' && github.event.inputs.mode == 'selftest'
     runs-on: ubuntu-24.04
     timeout-minutes: 20
@@ -78,17 +80,42 @@ jobs:
       - name: Apply the schema to the disposable database
         run: dotnet run --project src/Convenciones.Migrator -c Release
 
+      - name: Seed a document with a matching storage object
+        run: |
+          set -euo pipefail
+          storage="$RUNNER_TEMP/storage-selftest"
+          mkdir -p "$storage/company/selftest"
+          printf 'synthetic-document-bytes\n' > "$storage/company/selftest/document.pdf"
+          checksum="$(sha256sum "$storage/company/selftest/document.pdf" | cut -d' ' -f1)"
+          size="$(wc -c < "$storage/company/selftest/document.pdf" | tr -d ' ')"
+          PGPASSWORD=selftest psql -h localhost -p 55432 -U postgres -d convenciones_selftest \
+            -v ON_ERROR_STOP=1 -v checksum="$checksum" -v size="$size" <<'SQL'
+          insert into app.company (id, name) values
+            ('11111111-1111-1111-1111-111111111111', 'Backup selftest');
+          insert into platform.user_account (id, email, display_name) values
+            ('22222222-2222-2222-2222-222222222222', 'backup-selftest@example.test', 'Backup Selftest');
+          insert into platform.document
+            (id, storage_path, file_name, content_type, size_bytes, uploaded_by, company_id, checksum_sha256)
+          values
+            ('33333333-3333-3333-3333-333333333333',
+             'company/selftest/document.pdf', 'document.pdf', 'application/pdf',
+             :'size', '22222222-2222-2222-2222-222222222222',
+             '11111111-1111-1111-1111-111111111111', :'checksum');
+          SQL
+
       - name: create -> verify -> check against the source
         run: |
           set -euo pipefail
           dotnet build src/Convenciones.Backup -c Release
           dotnet run --project src/Convenciones.Backup -c Release --no-build -- \
-            create --connection "$ConnectionStrings__convenciones" --output "$RUNNER_TEMP/set"
+            create --connection "$ConnectionStrings__convenciones" --output "$RUNNER_TEMP/set" \
+            --storage-root "$RUNNER_TEMP/storage-selftest" --commit "$GITHUB_SHA"
           dotnet run --project src/Convenciones.Backup -c Release --no-build -- \
             verify --directory "$RUNNER_TEMP/set"
           # Read-only: the live database must match the manifest the dump just wrote.
           dotnet run --project src/Convenciones.Backup -c Release --no-build -- \
-            check --connection "$ConnectionStrings__convenciones" --directory "$RUNNER_TEMP/set"
+            check --connection "$ConnectionStrings__convenciones" \
+            --storage-root "$RUNNER_TEMP/storage-selftest" --directory "$RUNNER_TEMP/set"
 
       - name: tar -> zstd -> age -> decrypt -> verify the round trip
         run: |
@@ -132,11 +159,26 @@ jobs:
             echo "| files in the set | $(find set -type f | wc -l) |"
             echo "| decrypted set identical to the original | yes (sha256 per file) |"
             echo "| plain manifest visible inside the ciphertext | no |"
-            echo "| storage included | no — Phase 1 batches the database only |"
+            echo "| storage included | yes ($(find set/storage -type f | wc -l) file(s)) |"
           } >>"$GITHUB_STEP_SUMMARY"
 
+      - name: Restore database and documents into a disposable target
+        run: |
+          set -euo pipefail
+          target_db="convenciones_selftest_restore"
+          PGPASSWORD=selftest psql -h localhost -p 55432 -U postgres -d postgres \
+            -v ON_ERROR_STOP=1 -c "create database $target_db;"
+          target="Host=localhost;Port=55432;Database=$target_db;Username=postgres;Password=selftest"
+          dotnet run --project src/Convenciones.Backup -c Release --no-build -- \
+            restore --connection "$target" --directory "$RUNNER_TEMP/roundtrip/set" \
+            --migrations "$MIGRATIONS_PATH" --confirm "$target_db" \
+            --storage-root "$RUNNER_TEMP/storage-restored"
+          dotnet run --project src/Convenciones.Backup -c Release --no-build -- \
+            check --connection "$target" --storage-root "$RUNNER_TEMP/storage-restored" \
+            --directory "$RUNNER_TEMP/roundtrip/set"
+
   backup:
-    name: Dump, encrypt and upload
+    name: Dump database and documents, encrypt and upload
     # Nothing runs on a schedule unless the owner turns it on; a manual 'backup' dispatch is the only other way.
     if: >-
       (github.event_name == 'schedule' && vars.BACKUP_ENABLED == 'true') ||
@@ -152,6 +194,8 @@ jobs:
       BACKUP_S3_ENDPOINT: ${{ vars.BACKUP_S3_ENDPOINT }}
       BACKUP_S3_BUCKET: ${{ vars.BACKUP_S3_BUCKET }}
       BACKUP_S3_REGION: ${{ vars.BACKUP_S3_REGION }}
+      # The production backup runner must have `convenciones_documents_data` mounted here.
+      BACKUP_STORAGE_ROOT: ${{ vars.BACKUP_STORAGE_ROOT || '/var/lib/convenciones/documents' }}
       AWS_ACCESS_KEY_ID: ${{ secrets.BACKUP_S3_ACCESS_KEY_ID }}
       AWS_SECRET_ACCESS_KEY: ${{ secrets.BACKUP_S3_SECRET_ACCESS_KEY }}
 
@@ -173,21 +217,27 @@ jobs:
       - name: Refuse to continue without a destination
         run: |
           set -euo pipefail
-          for name in BACKUP_AGE_RECIPIENT BACKUP_S3_BUCKET BACKUP_S3_ENDPOINT AWS_ACCESS_KEY_ID AWS_SECRET_ACCESS_KEY; do
+          for name in BACKUP_AGE_RECIPIENT BACKUP_S3_BUCKET BACKUP_S3_ENDPOINT BACKUP_STORAGE_ROOT AWS_ACCESS_KEY_ID AWS_SECRET_ACCESS_KEY; do
             eval "value=\${$name:-}"
             [ -n "$value" ] || { echo "$name is not configured; refusing to take a backup nobody can store" >&2; exit 1; }
           done
+          [ -d "$BACKUP_STORAGE_ROOT" ] || {
+            echo "BACKUP_STORAGE_ROOT '$BACKUP_STORAGE_ROOT' is not a mounted documents volume; refusing a database-only backup" >&2
+            exit 1
+          }
 
       - name: create -> verify -> check against the source
         run: |
           set -euo pipefail
           dotnet build src/Convenciones.Backup -c Release
           dotnet run --project src/Convenciones.Backup -c Release --no-build -- \
-            create --connection "$ConnectionStrings__convenciones" --output "$RUNNER_TEMP/set"
+            create --connection "$ConnectionStrings__convenciones" --output "$RUNNER_TEMP/set" \
+            --storage-root "$BACKUP_STORAGE_ROOT" --commit "$GITHUB_SHA"
           dotnet run --project src/Convenciones.Backup -c Release --no-build -- \
             verify --directory "$RUNNER_TEMP/set"
           dotnet run --project src/Convenciones.Backup -c Release --no-build -- \
-            check --connection "$ConnectionStrings__convenciones" --directory "$RUNNER_TEMP/set"
+            check --connection "$ConnectionStrings__convenciones" \
+            --storage-root "$BACKUP_STORAGE_ROOT" --directory "$RUNNER_TEMP/set"
 
       - name: Compress and encrypt
         run: |
@@ -223,11 +273,11 @@ jobs:
         if: always()
         run: |
           {
-            echo "### Production database backup"
+            echo "### Production database and documents backup"
             echo ""
             echo "- target host: \`$BACKUP_EXPECTED_DB_HOST\` (guarded)"
             echo "- artifact: \`$ARTIFACT\`"
             echo "- size: $(du -h "$RUNNER_TEMP/$ARTIFACT" 2>/dev/null | cut -f1 || echo 'not produced')"
-            echo "- storage: not included (Phase 1)"
+            echo "- storage: included (\`$BACKUP_STORAGE_ROOT\`, $(find "$RUNNER_TEMP/set/storage" -type f 2>/dev/null | wc -l) file(s))"
             echo "- RPO with a daily dump and no PITR: up to 24 h"
           } >>"$GITHUB_STEP_SUMMARY"

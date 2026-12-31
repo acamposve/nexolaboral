@@ -225,6 +225,8 @@ into an isolated environment and cutting over is (§3.1), and it is an owner dec
   there is no backup schedule: backups happen when an operator runs one.
 - Storage is a separate recovery domain. A database backup alone cannot recover a lost document
   ([P1-007 §5](p1-007-backup-restore.md#5-consistency-between-database-and-storage-snapshots)).
+  The production backup workflow includes the documents volume in the same set and verifies
+  `platform.document.checksum_sha256`; a manual `create` without `--storage-root` remains database-only.
 
 ## 6. Worker kill-switch
 

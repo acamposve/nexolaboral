@@ -177,14 +177,19 @@ public sealed class BackupRestoreTests(PostgresFixture fixture) : IAsyncLifetime
 
         var seeded = await SeedMarkerAsync();
         var relative = $"company/{seeded.Company}/{seeded.Document}.pdf";
+        var bytes = Encoding.UTF8.GetBytes("pdf-bytes");
+        var checksum = Convert.ToHexString(SHA256.HashData(bytes)).ToLowerInvariant();
         Directory.CreateDirectory(Path.GetDirectoryName(Path.Combine(storageRoot, relative))!);
-        await File.WriteAllTextAsync(Path.Combine(storageRoot, relative), "pdf-bytes");
+        await File.WriteAllBytesAsync(Path.Combine(storageRoot, relative), bytes);
         await ExecuteAsync(fixture.ConnectionString,
-            $"update platform.document set storage_path = '{relative}' where id = '{seeded.Document}';");
+            $"update platform.document set storage_path = '{relative}', checksum_sha256 = '{checksum}' where id = '{seeded.Document}';");
 
         var backup = Path.Combine(_workingDirectory, "storage-set");
-        var manifest = await BackupManager.CreateAsync(fixture.ConnectionString, backup, storageRoot, CancellationToken.None);
+        var manifest = await BackupManager.CreateAsync(
+            fixture.ConnectionString, backup, storageRoot, "test-commit", CancellationToken.None);
+        manifest.Commit.ShouldBe("test-commit");
         manifest.Storage.ShouldNotBeNull();
+        manifest.Storage!.FileCount.ShouldBe(manifest.Storage.Files.Count);
         manifest.Storage!.Files.Count.ShouldBeGreaterThanOrEqualTo(1);
 
         var database = "restore_" + Guid.NewGuid().ToString("N")[..12];
@@ -200,9 +205,16 @@ public sealed class BackupRestoreTests(PostgresFixture fixture) : IAsyncLifetime
 
             var clean = await BackupManager.CheckAsync(target, restoredRoot, null, CancellationToken.None);
             clean.MissingObjects.ShouldBeEmpty();
+            clean.ChecksumMismatches.ShouldBeEmpty();
             clean.Passed.ShouldBeTrue();
 
-            File.Delete(Path.Combine(restoredRoot, relative));
+            var restoredFile = Path.Combine(restoredRoot, relative);
+            await File.WriteAllTextAsync(restoredFile, "tampered");
+            var tampered = await BackupManager.CheckAsync(target, restoredRoot, null, CancellationToken.None);
+            tampered.ChecksumMismatches.ShouldContain(relative);
+            tampered.Passed.ShouldBeFalse();
+
+            File.Delete(restoredFile);
             var missing = await BackupManager.CheckAsync(target, restoredRoot, null, CancellationToken.None);
             missing.MissingObjects.ShouldContain(relative);
             missing.Passed.ShouldBeFalse();
@@ -215,6 +227,60 @@ public sealed class BackupRestoreTests(PostgresFixture fixture) : IAsyncLifetime
         {
             await DropDatabaseAsync(database);
         }
+    }
+
+    [Fact]
+    public async Task Restore_requires_storage_root_when_the_backup_contains_documents()
+    {
+        var storageRoot = Path.Combine(_workingDirectory, "required-storage-src");
+        Directory.CreateDirectory(storageRoot);
+
+        var seeded = await SeedMarkerAsync();
+        var relative = $"company/{seeded.Company}/{seeded.Document}.pdf";
+        Directory.CreateDirectory(Path.GetDirectoryName(Path.Combine(storageRoot, relative))!);
+        await File.WriteAllTextAsync(Path.Combine(storageRoot, relative), "pdf-bytes");
+        await ExecuteAsync(fixture.ConnectionString,
+            $"update platform.document set storage_path = '{relative}' where id = '{seeded.Document}';");
+
+        var backup = Path.Combine(_workingDirectory, "required-storage-set");
+        await BackupManager.CreateAsync(fixture.ConnectionString, backup, storageRoot, CancellationToken.None);
+
+        var database = "restore_" + Guid.NewGuid().ToString("N")[..12];
+        var target = await CreateDatabaseAsync(database);
+
+        try
+        {
+            await Should.ThrowAsync<InvalidOperationException>(() =>
+                BackupManager.RestoreAsync(
+                    target, backup, database, MigrationsDirectory(), null, false, CancellationToken.None));
+
+            (await ScalarAsync(target,
+                "select count(*) from information_schema.tables where table_schema in ('app','platform');"))
+                .ShouldBe("0", "a storage-bearing backup must not be restored database-only");
+        }
+        finally
+        {
+            await DropDatabaseAsync(database);
+        }
+    }
+
+    [Fact]
+    public async Task Verify_rejects_a_storage_file_count_mismatch()
+    {
+        var storageRoot = Path.Combine(_workingDirectory, "count-storage");
+        Directory.CreateDirectory(storageRoot);
+        await File.WriteAllTextAsync(Path.Combine(storageRoot, "doc.pdf"), "x");
+
+        var backup = Path.Combine(_workingDirectory, "count-storage-set");
+        await BackupManager.CreateAsync(fixture.ConnectionString, backup, storageRoot, CancellationToken.None);
+
+        var manifestPath = Path.Combine(backup, "manifest.json");
+        var manifest = JsonNode.Parse(await File.ReadAllTextAsync(manifestPath))!;
+        manifest["Storage"]!["FileCount"] = 999;
+        await File.WriteAllTextAsync(manifestPath, manifest.ToJsonString());
+
+        await Should.ThrowAsync<BackupIntegrityException>(() =>
+            BackupManager.VerifyAsync(backup, CancellationToken.None));
     }
 
     [Fact]

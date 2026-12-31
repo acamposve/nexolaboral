@@ -4,7 +4,7 @@ using Convenciones.Backup;
 const string Usage = """
     Convenciones backup tool
 
-      create  --connection <cs> --output <dir> [--storage-root <dir>]
+      create  --connection <cs> --output <dir> [--storage-root <dir>] [--commit <sha>]
       verify  --directory <dir>
       restore --connection <cs> --directory <dir> --migrations <dir> --confirm <database> [--storage-root <dir>]
       check   --connection <cs> [--storage-root <dir>]
@@ -54,11 +54,13 @@ try
                 Required("connection"),
                 Required("output"),
                 options.GetValueOrDefault("storage-root"),
+                options.GetValueOrDefault("commit"),
                 CancellationToken.None);
 
             Console.WriteLine(JsonSerializer.Serialize(new
             {
                 manifest.SourceDatabase,
+                manifest.Commit,
                 manifest.MigrationVersion,
                 tables = manifest.Tables.Count,
                 rows = manifest.Tables.Sum(table => table.Rows),

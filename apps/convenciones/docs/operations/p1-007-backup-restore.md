@@ -26,10 +26,10 @@ decisions and are **not** set by this work.
 
 ```
 backup set/
-  manifest.json            migration version, schema fingerprint, table row counts + SHA-256
+  manifest.json            date, commit, migration version, schema fingerprint, table rows, storage file count and SHA-256
   data/app.company.csv     one file per table, COPY ... TO STDOUT (FORMAT csv, HEADER true)
   data/platform.*.csv
-  storage/<relative>       optional copy of the document storage root
+  storage/<relative>       copy of the document storage root when --storage-root is supplied
   restore-report.json      written by a successful restore
 ```
 
@@ -56,15 +56,24 @@ backup set/
   manifest path is canonicalized and must stay inside the backup or storage root. Absolute paths and `..`
   segments are rejected.
 - **Storage is a separate recovery domain.** The database never contains document bytes, and a database
-  backup alone cannot recover a lost document.
+  backup alone cannot recover a lost document. The production backup workflow supplies
+  `BACKUP_STORAGE_ROOT` so both domains enter the same verified set; a restore of a set that contains
+  documents requires `--storage-root` and refuses to proceed database-only.
+- **Checksums are cross-checked.** `check --storage-root` hashes every restored document and compares it
+  with `platform.document.checksum_sha256`; `verify` separately re-hashes every file in the set against
+  the manifest. A mismatch fails the check.
+- **Production workflow.** `convenciones-backup.yml` passes `--storage-root "$BACKUP_STORAGE_ROOT"`
+  (default `/var/lib/convenciones/documents`) and fails if the directory is not mounted; the self-test
+  uses a disposable synthetic root. This prevents a silent database-only backup.
 
 ## 3. Commands
 
 The tool is `src/Convenciones.Backup` (`dotnet run --project src/Convenciones.Backup -- â€¦`).
 
 ```bash
-# create a set (optionally including a storage root)
-create  --connection "<postgres cs>" --output ./backups/2026-11-21 [--storage-root /var/convenciones/documents]
+# create a set (optionally including a storage root; the production workflow supplies both)
+create  --connection "<postgres cs>" --output ./backups/2026-11-21 \
+        [--storage-root /var/convenciones/documents] [--commit <sha>]
 
 # verify every hash and length before trusting the set
 verify  --directory ./backups/2026-11-21
@@ -79,8 +88,9 @@ check   --connection "<target cs>" [--storage-root /var/restore/documents] [--di
 ```
 
 `--replace` is required to write into a non-empty storage root. `check --directory` compares every table's
-row count against the manifest (so an incomplete restore cannot pass) and reports a `restore-failed.json`
-marker if one is present.
+row count against the manifest (so an incomplete restore cannot pass), `check --storage-root` compares
+`platform.document.checksum_sha256` with the restored bytes, and `check` reports a `restore-failed.json`
+marker if one is present. A manifest with `Storage` cannot be restored without `--storage-root`.
 
 Exit codes: `0` success, `1` failure, `2` usage, `3` integrity failure (tampering, truncation, schema
 mismatch, failed post-restore checks).
@@ -162,13 +172,14 @@ synthetic dataset, and the production-target measurement is still open (§10).
 
 ## 9. Test evidence
 
-`tests/Convenciones.IntegrationTests/BackupRestoreTests` (PostgreSQL 17 containers):
+`tests/Convenciones.IntegrationTests/BackupRestoreTests` (15 tests, PostgreSQL 17 containers):
 
 - backup creation, verification and tamper detection (a modified CSV fails the SHA-256 check);
 - restore into a **new empty database** with row counts matching the manifest;
 - tenant, user, document, run, usage, budget, reservation and audit rows preserved with their values;
 - restore refused on a non-empty target and on a mismatched `--confirm`;
-- storage backup, restore, missing-object and orphan-object detection.
+- storage backup, restore, missing-object, orphan-object, checksum and file-count detection; refusal to
+  restore a storage-bearing set without a storage root.
 
 ## 10. Open decisions
 
