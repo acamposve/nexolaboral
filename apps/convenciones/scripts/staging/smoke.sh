@@ -44,9 +44,9 @@ case "$STAGE" in
   *) usage ;;
 esac
 
-: "${STAGING_API_URL:=https://138-197-15-40.sslip.io/api}"
+: "${STAGING_API_URL:=https://209-38-70-87.sslip.io/api}"
 case "$STAGING_API_URL" in
-  https://138-197-15-40.sslip.io/api) ;;
+  https://209-38-70-87.sslip.io/api) ;;
   *) echo "refusing: STAGING_API_URL is not the staging API ($STAGING_API_URL)" >&2; exit 2 ;;
 esac
 
