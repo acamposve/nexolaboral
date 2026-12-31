@@ -5,8 +5,10 @@ namespace Convenciones.Administration;
 /// </summary>
 /// <remarks>
 /// <para>
-/// There is no password anywhere, by design: the platform OIDC provider owns credentials, the database
-/// has no password column, and no endpoint accepts or returns one (T13 AC 5). The account's
+/// There is no password anywhere in the local account, by design: the platform OIDC provider owns
+/// credentials, the database has no password column, and no local-account endpoint accepts or returns
+/// one (T13 AC 5). The platform invitation path may return a one-time platform-generated credential to
+/// the administrator; it is never stored here. The account's
 /// <see cref="Id"/> is the subject of the tokens the platform issues, which is why creating a user means
 /// telling the API that subject rather than inviting an address.
 /// </para>

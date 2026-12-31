@@ -13,13 +13,14 @@ using Xunit;
 namespace Convenciones.IntegrationTests;
 
 /// <summary>
-/// Inviting a user from the application (#146a, ADR-030): the API creates the identity, the user sets
-/// the password, and nothing in the path accepts, generates or returns a credential.
+/// Inviting a user from the application (#146a, ADR-030, H-1): the API provisions the identity through
+/// the platform and a new identity's temporary initial password is returned once. The request still
+/// never accepts a credential.
 /// </summary>
 /// <remarks>
 /// Every case runs against a stubbed provider, so no test reaches a real identity provider. The
 /// interesting ones are the failures: a compensating delete that runs, one that does not, and a provider
-/// that already has the email.
+/// that already has the email or returns the identity as existing.
 /// </remarks>
 [Collection(IdentityCollection.Name)]
 public sealed class UserInvitationTests(IdentityFixture fixture)
@@ -52,12 +53,15 @@ public sealed class UserInvitationTests(IdentityFixture fixture)
 
         var created = await response.Content.ReadFromJsonAsync<InvitationResponse>();
         created.ShouldNotBeNull();
-        created!.Invitation.ShouldBe("sent");
+        created!.Invitation.ShouldBe("provisioned");
+        created.Created.ShouldBeTrue();
+        created.TemporaryPassword.ShouldBe(auth.NextOneTimeValue);
         created.User.Id.ShouldBe(auth.NextSubject);
         created.User.CompanyId.ShouldBe(InviterCompany);
         created.User.Roles.ShouldContain("editor");
 
         auth.InvitedEmails.Count.ShouldBe(1);
+        auth.InvitedCompanies.ShouldBe([InviterCompany]);
     }
 
     [Fact]
@@ -116,8 +120,39 @@ public sealed class UserInvitationTests(IdentityFixture fixture)
 
         var created = await response.Content.ReadFromJsonAsync<InvitationResponse>();
         created!.User.Id.ShouldBe(auth.Existing[email]);
+        created.Created.ShouldBeFalse();
+        created.TemporaryPassword.ShouldBeNull();
 
         // An identity this call did not create is never deleted.
+        auth.Deleted.ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task Invitation_returns_no_password_when_the_provider_returns_an_existing_identity()
+    {
+        var auth = new FakeAuthAdminClient { NextCreated = false, NextOneTimeValue = null };
+        using var client = Client(InviterId, auth);
+
+        var response = await client.PostAsJsonAsync(
+            new Uri("/users/invitations", UriKind.Relative),
+            new InviteUserRequest(
+                $"existing-idempotent-{Guid.NewGuid():N}@example.test",
+                "Existing Idempotent",
+                null,
+                InviterCompany,
+                ["editor"],
+                null,
+                null));
+
+        response.StatusCode.ShouldBe(
+            HttpStatusCode.Created,
+            await response.Content.ReadAsStringAsync());
+
+        var created = await response.Content.ReadFromJsonAsync<InvitationResponse>();
+        created.ShouldNotBeNull();
+        created!.Created.ShouldBeFalse();
+        created.TemporaryPassword.ShouldBeNull();
+        created.User.Id.ShouldBe(auth.NextSubject);
         auth.Deleted.ShouldBeEmpty();
     }
 
@@ -273,11 +308,17 @@ internal sealed class FakeAuthAdminClient : IAuthAdminClient
 {
     public List<string> InvitedEmails { get; } = [];
 
+    public List<Guid> InvitedCompanies { get; } = [];
+
     public List<Guid> Deleted { get; } = [];
 
     public Dictionary<string, Guid> Existing { get; } = new(StringComparer.OrdinalIgnoreCase);
 
     public Guid NextSubject { get; } = Guid.NewGuid();
+
+    public bool NextCreated { get; init; } = true;
+
+    public string? NextOneTimeValue { get; init; } = "one-time-test-value";
 
     public bool InviteThrowsEmailExists { get; init; }
 
@@ -288,10 +329,11 @@ internal sealed class FakeAuthAdminClient : IAuthAdminClient
     public Task<AuthInvitation> InviteAsync(
         string email,
         string? displayName,
-        string redirectTo,
+        Guid companyId,
         CancellationToken cancellationToken)
     {
         InvitedEmails.Add(email);
+        InvitedCompanies.Add(companyId);
 
         if (InviteThrowsUnavailable)
         {
@@ -304,7 +346,7 @@ internal sealed class FakeAuthAdminClient : IAuthAdminClient
         }
 
         Existing[email] = NextSubject;
-        return Task.FromResult(new AuthInvitation(NextSubject));
+        return Task.FromResult(new AuthInvitation(NextSubject, NextCreated, NextOneTimeValue));
     }
 
     public Task<Guid?> FindSubjectByEmailAsync(string email, CancellationToken cancellationToken) =>

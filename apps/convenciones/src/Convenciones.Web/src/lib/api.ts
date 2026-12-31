@@ -31,10 +31,15 @@ export interface CompanyListResponse {
   total: number;
 }
 
-/** The response of `POST /users/invitations`: the account plus the invitation outcome, not a credential. */
+/**
+ * The response of `POST /users/invitations`: the account plus its provisioning outcome. A new
+ * identity returns a one-time temporary password that the administrator must share safely.
+ */
 export interface InvitationResponse {
   user: UserDetail;
   invitation: string;
+  created: boolean;
+  temporaryPassword: string | null;
 }
 
 // ---- Documents (T4–T7) ---------------------------------------------------------------------------

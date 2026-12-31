@@ -253,7 +253,7 @@ public sealed class AdministrationTests(AdministrationFixture fixture) : IDispos
     }
 
     [Fact]
-    public async Task No_response_carries_a_password()
+    public async Task Local_account_responses_never_carry_a_password()
     {
         using var admin = ClientFor(AdministrationFixture.SuperAdmin);
         var subject = Guid.NewGuid();

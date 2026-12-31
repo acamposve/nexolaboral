@@ -4,14 +4,19 @@ namespace Convenciones.Administration;
 /// The identity provider's user-provisioning API, as the invitation path needs it (#146a, ADR-030).
 /// </summary>
 /// <remarks>
-/// The interface lives here, in the application module, and the HTTP implementation lives in the API
-/// host: the orchestration below is testable with a stub, and the privileged key never appears outside
-/// the process that already holds it. The current platform OIDC cut exposes no provisioning API, so
-/// the deployment uses <c>NullAuthAdminClient</c> and the endpoint fails closed.
+/// The interface lives here, in the application module, and the HTTP implementation uses the
+/// platform admin API: the orchestration below is testable with a stub, and the privileged operator
+/// secret stays in the API process. The platform OIDC provider generates a temporary initial
+/// password for a new identity and returns it once; an existing identity is reused without resetting
+/// its password. If the admin service is not configured the deployment uses
+/// <c>NullAuthAdminClient</c> and the endpoint fails closed.
 /// </remarks>
 public interface IAuthAdminClient
 {
-    /// <summary>Invites an identity, which creates it if needed and sends the email.</summary>
+    /// <summary>
+    /// Provisions an identity in the caller's company tenant, creating it if needed. The returned
+    /// temporary password exists only when this call created the identity.
+    /// </summary>
     /// <exception cref="AuthAdminException">
     /// With <c>email_exists</c> when the identity already exists, or <c>provider_unavailable</c> when the
     /// provider fails, so the caller can tell "reuse it" from "retry later".
@@ -19,7 +24,7 @@ public interface IAuthAdminClient
     Task<AuthInvitation> InviteAsync(
         string email,
         string? displayName,
-        string redirectTo,
+        Guid companyId,
         CancellationToken cancellationToken);
 
     /// <summary>The subject of an existing identity, or null when there is none.</summary>
@@ -29,8 +34,14 @@ public interface IAuthAdminClient
     Task DeleteAsync(Guid subject, CancellationToken cancellationToken);
 }
 
-/// <summary>What the provider returned for an invitation: the subject it belongs to.</summary>
-public sealed record AuthInvitation(Guid Subject);
+/// <summary>
+/// What the provider returned for an invitation: the subject, whether this call created it, and the
+/// one-time temporary credential when it did.
+/// </summary>
+public sealed record AuthInvitation(
+    Guid Subject,
+    bool Created = true,
+    string? TemporaryPassword = null);
 
 /// <summary>
 /// A failure of the identity provider, carrying a stable code rather than a provider message.

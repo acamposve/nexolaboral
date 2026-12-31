@@ -18,8 +18,9 @@ namespace Convenciones.Administration;
 /// A subject that already existed is never deleted: this handler removes only what it created.
 /// </para>
 /// <para>
-/// No password is accepted, generated or returned. The user sets it in the application after opening
-/// the invitation.
+/// The request never supplies a password. A new identity receives a platform-generated temporary
+/// initial password, which this handler passes back once to the caller; it is not stored in the local
+/// account and not logged.
 /// </para>
 /// </remarks>
 public sealed class InviteUserHandler(IAuthAdminClient auth, CreateUserHandler createUser)
@@ -28,7 +29,6 @@ public sealed class InviteUserHandler(IAuthAdminClient auth, CreateUserHandler c
         InviteUserRequest request,
         Guid actorId,
         Guid? actorCompanyId,
-        string redirectTo,
         CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(request);
@@ -61,15 +61,17 @@ public sealed class InviteUserHandler(IAuthAdminClient auth, CreateUserHandler c
 
         Guid subject;
         var createdHere = false;
+        string? temporaryPassword = null;
 
         try
         {
             var invitation = await auth
-                .InviteAsync(email, displayName, redirectTo, cancellationToken)
+                .InviteAsync(email, displayName, companyId, cancellationToken)
                 .ConfigureAwait(false);
 
             subject = invitation.Subject;
-            createdHere = true;
+            createdHere = invitation.Created;
+            temporaryPassword = invitation.TemporaryPassword;
         }
         catch (AuthAdminException failure) when (failure.Code == AuthAdminException.EmailExists)
         {
@@ -129,7 +131,11 @@ public sealed class InviteUserHandler(IAuthAdminClient auth, CreateUserHandler c
 
         if (provisioned.Status is AdministrationCommandStatus.Created && provisioned.User is not null)
         {
-            return new InvitationResult(InvitationOutcome.Invited, provisioned.User);
+            return new InvitationResult(
+                InvitationOutcome.Invited,
+                provisioned.User,
+                TemporaryPassword: temporaryPassword,
+                Created: createdHere);
         }
 
         if (provisioned.Status is AdministrationCommandStatus.Conflict)

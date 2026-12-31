@@ -18,6 +18,8 @@ info:
     - F0.2 exige `Idempotency-Key` en todas las mutaciones `/v1/admin`. Misma clave y mismo
       request reproducen la respuesta original; misma clave y request distinto responden `409`.
       `X-Correlation-ID` ausente se genera; un valor presente e inválido se rechaza con `400`.
+    - La provisión de identidades (`POST /v1/admin/users`) es la excepción: es idempotente por
+      email y no reproduce una credencial temporal desde el almacén de idempotencia.
     - La consulta de auditoría admite `occurredAfter`/`occurredBefore` además de tenant, app y
       correlación.
 servers:
@@ -1056,6 +1058,142 @@ paths:
           $ref: "#/components/responses/InternalServerError"
         "503":
           description: Base de auditoría no disponible (`database_unavailable`).
+  /v1/admin/users:
+    post:
+      tags: [Admin]
+      summary: Provisionar un usuario OIDC y su membresía de tenant
+      operationId: adminProvisionUser
+      security:
+        - operatorToken: []
+      parameters:
+        - $ref: "#/components/parameters/CorrelationId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ProvisionPlatformUserRequest"
+      responses:
+        "201":
+          description: >-
+            Identidad creada. `temporaryPassword` se devuelve una sola vez y no se persiste en el
+            control plane ni en la aplicación.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ProvisionPlatformUserResponse"
+        "200":
+          description: >-
+            La identidad ya existía. Se reutiliza el subject, no se reinicia la contraseña y no se
+            modifican los roles ni la membresía existentes.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ProvisionPlatformUserResponse"
+        "400":
+          description: >-
+            Request inválido (`email_required`, `email_invalid`, `display_name_required`,
+            `display_name_invalid`, `tenant_required`, `tenant_ambiguous`, `tenant_id_invalid`,
+            `app_key_invalid`, `external_tenant_ref_invalid`, `role_template_invalid`,
+            `user_creation_failed`).
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetails"
+        "401":
+          description: Token ausente o inválido.
+        "403":
+          description: Scope platform.admin requerido.
+        "404":
+          description: Tenant no encontrado o mapeo de aplicación no encontrado (`tenant_not_found`, `tenant_not_mapped`).
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetails"
+        "409":
+          description: >-
+            Tenant, usuario o membresía inactivos (`tenant_inactive`, `user_inactive`,
+            `membership_inactive`).
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetails"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+        "503":
+          description: Base administrativa no disponible (`database_unavailable`).
+  /v1/admin/users/by-email:
+    get:
+      tags: [Admin]
+      summary: Consultar un usuario OIDC por email
+      operationId: adminFindUserByEmail
+      security:
+        - operatorToken: []
+      parameters:
+        - name: email
+          in: query
+          required: true
+          schema:
+            type: string
+            format: email
+      responses:
+        "200":
+          description: Usuario, roles de Identity y membresías.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PlatformUserLookupResponse"
+        "400":
+          description: Email ausente o inválido.
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetails"
+        "401":
+          description: Token ausente o inválido.
+        "403":
+          description: Scope platform.admin requerido.
+        "404":
+          description: Usuario no encontrado (`user_not_found`).
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetails"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+        "503":
+          description: Base administrativa no disponible (`database_unavailable`).
+  /v1/admin/users/{subject}:
+    delete:
+      tags: [Admin]
+      summary: Eliminar una identidad y sus membresías (compensación)
+      operationId: adminDeleteUser
+      security:
+        - operatorToken: []
+      parameters:
+        - name: subject
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "204":
+          description: Identidad eliminada o ya inexistente.
+        "401":
+          description: Token ausente o inválido.
+        "403":
+          description: Scope platform.admin requerido.
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+        "503":
+          description: Base administrativa no disponible (`database_unavailable`).
 components:
   responses:
     RateLimited:
@@ -1404,6 +1542,92 @@ components:
           type: array
           items:
             $ref: "#/components/schemas/AdminTenantAppDto"
+    PlatformMembershipView:
+      type: object
+      additionalProperties: false
+      required: [tenantId, roleTemplate, status]
+      properties:
+        tenantId:
+          type: string
+          format: uuid
+        roleTemplate:
+          type: string
+        status:
+          type: string
+    ProvisionPlatformUserRequest:
+      type: object
+      additionalProperties: false
+      required: [email, displayName]
+      properties:
+        email:
+          type: string
+          format: email
+        displayName:
+          type: string
+        tenantId:
+          type: string
+          format: uuid
+          description: Tenant directo; exclusivo con appKey/externalTenantRef.
+        appKey:
+          type: string
+          description: App key para resolver el tenant mediante platform.tenant_apps.
+        externalTenantRef:
+          type: string
+          description: Referencia externa del tenant (por ejemplo, el company_id local).
+        roleTemplate:
+          type: string
+          default: member
+    ProvisionPlatformUserResponse:
+      type: object
+      additionalProperties: false
+      required:
+        [subject, email, displayName, status, created, temporaryPassword, tenantId, roleTemplate,
+         platformRoles]
+      properties:
+        subject:
+          type: string
+          format: uuid
+        email:
+          type: string
+        displayName:
+          type: string
+        status:
+          type: string
+        created:
+          type: boolean
+        temporaryPassword:
+          type: [string, "null"]
+        tenantId:
+          type: string
+          format: uuid
+        roleTemplate:
+          type: string
+        platformRoles:
+          type: array
+          items:
+            type: string
+    PlatformUserLookupResponse:
+      type: object
+      additionalProperties: false
+      required: [subject, email, displayName, status, memberships, platformRoles]
+      properties:
+        subject:
+          type: string
+          format: uuid
+        email:
+          type: string
+        displayName:
+          type: string
+        status:
+          type: string
+        memberships:
+          type: array
+          items:
+            $ref: "#/components/schemas/PlatformMembershipView"
+        platformRoles:
+          type: array
+          items:
+            type: string
     AdminPlanDto:
       type: object
       additionalProperties: false

@@ -182,6 +182,7 @@ app.MapAdminAuditEndpoints();
 if (identityProviderEnabled)
 {
     app.MapOidcEndpoints();
+    app.MapAdminUserEndpoints();
 }
 
 app.Run();

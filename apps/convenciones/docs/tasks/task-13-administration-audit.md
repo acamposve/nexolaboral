@@ -97,7 +97,7 @@ the same token to prove the check is live in both directions.
 | 2. Blocking takes effect on the next request, with a token already in hand | `Blocking_takes_effect_on_the_users_next_request` (403 `account_inactive`, then restored) |
 | 3. An administrator cannot remove their own last administrative role — **409** | `An_administrator_cannot_remove_their_own_last_administrative_role` (also self-block and self-delete) |
 | 4. The audit trail is invisible without `audit.read` | `The_audit_trail_is_invisible_without_the_capability`, `rls-tests` R45 |
-| 5. No endpoint accepts or returns a password; a test greps the schema | `No_response_carries_a_password` — every response body's property names, plus a create carrying a `password` field that is ignored |
+| 5. Local account endpoints accept and return no password; the platform invitation path returns only the one-time initial credential | `Local_account_responses_never_carry_a_password` — every local response body's property names, plus a create carrying a `password` field that is ignored; `UserInvitationTests` covers the one-time platform credential |
 | 6. Every user change is audited with actor and time | `Every_user_change_is_audited_with_the_actor_and_the_time` (created/updated/updated/deleted, actor and timestamp asserted) |
 
 ## 7. Test matrix
