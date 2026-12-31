@@ -33,6 +33,17 @@
 		}
 	}
 
+	# Convenciones is served by its own web service under a path prefix. The prefix is stripped
+	# before the request reaches the Convenciones nginx; the SPA must therefore be built with
+	# Vite base `/convenciones/` and use `/convenciones` as its router basename.
+	redir /convenciones /convenciones/ 308
+
+	handle_path /convenciones/* {
+		reverse_proxy web:80 {
+			header_down -Server
+		}
+	}
+
 	@admin path /v1/admin*
 	handle @admin {
 		@admin_denied {
