@@ -274,8 +274,8 @@ remain open — see [pending owner sign-offs](owner-signoffs.md).
 2. **Platform database lifecycle.** Backups, upgrades and pausing are owned by the platform database
    (or the dedicated PostgreSQL container); Convenciones owns no identity or storage project.
 3. **Single droplet.** No redundancy; a reboot takes the service down for seconds. Document bytes live
-   on the `documents_data` volume and must be included in the droplet/platform backup plan separately
-   from the database.
+   on the `documents_data` volume. The production backup workflow includes the volume via
+   `BACKUP_STORAGE_ROOT`; its runner must have the volume mounted there or the job fails closed.
 4. **Tenant isolation is enforced by RLS** through `SET ROLE app_api`, not by a separate database user
    per tenant. The connection user is `postgres` (member of `app_api` and `anon`), and every request
    switches role; a code path that opened a connection without the interceptor would bypass RLS.

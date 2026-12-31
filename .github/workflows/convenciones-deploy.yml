@@ -215,7 +215,18 @@ jobs:
           set -euo pipefail
           cd /opt/convenciones
           export Worker__Enabled=false
-          docker compose pull -q
+          # A newly pushed GHCR tag can briefly return "not found" while the registry propagates it.
+          for attempt in 1 2 3; do
+            if docker compose pull -q; then
+              break
+            fi
+            if [ "$attempt" -eq 3 ]; then
+              echo "docker compose pull failed after 3 attempts" >&2
+              exit 1
+            fi
+            echo "docker compose pull failed (attempt $attempt); retrying"
+            sleep 15
+          done
           # This script is read by `bash -s` from stdin. Redirect stdin for the one-shot migrator so
           # Docker Compose cannot consume the remaining start/readiness commands from the heredoc.
           docker compose run --rm --no-deps migrator < /dev/null

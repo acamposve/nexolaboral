@@ -83,10 +83,18 @@ public sealed class BackupManager
         return Confine(root, segments);
     }
 
+    public static Task<BackupManifest> CreateAsync(
+        string connectionString,
+        string outputDirectory,
+        string? storageRoot,
+        CancellationToken cancellationToken = default)
+        => CreateAsync(connectionString, outputDirectory, storageRoot, null, cancellationToken);
+
     public static async Task<BackupManifest> CreateAsync(
         string connectionString,
         string outputDirectory,
         string? storageRoot,
+        string? commit,
         CancellationToken cancellationToken = default)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(connectionString);
@@ -128,10 +136,20 @@ public sealed class BackupManager
 
         await transaction.CommitAsync(cancellationToken).ConfigureAwait(false);
 
-        var storage = storageRoot is not null && Directory.Exists(storageRoot)
-            ? await CaptureStorageAsync(storageRoot, Path.Combine(outputDirectory, "storage"), cancellationToken)
-                .ConfigureAwait(false)
-            : null;
+        BackupStorageManifest? storage = null;
+        if (!string.IsNullOrWhiteSpace(storageRoot))
+        {
+            if (!Directory.Exists(storageRoot))
+            {
+                throw new BackupIntegrityException($"Storage root '{storageRoot}' does not exist.");
+            }
+
+            storage = await CaptureStorageAsync(
+                    storageRoot,
+                    Path.Combine(outputDirectory, "storage"),
+                    cancellationToken)
+                .ConfigureAwait(false);
+        }
 
         var manifest = new BackupManifest(
             FormatVersion,
@@ -141,7 +159,8 @@ public sealed class BackupManager
             migrationVersion is null ? null : Convert.ToString(migrationVersion),
             fingerprint,
             tables,
-            storage);
+            storage,
+            commit);
 
         await File.WriteAllTextAsync(
             Path.Combine(outputDirectory, "manifest.json"),
@@ -186,6 +205,14 @@ public sealed class BackupManager
 
         if (manifest.Storage is not null)
         {
+            if (manifest.Storage.FileCount > 0
+                && manifest.Storage.FileCount != manifest.Storage.Files.Count)
+            {
+                throw new BackupIntegrityException(
+                    $"The manifest declares {manifest.Storage.FileCount} storage file(s) but lists " +
+                    $"{manifest.Storage.Files.Count}.");
+            }
+
             foreach (var entry in manifest.Storage.Files)
             {
                 var path = ConfineRelative(Path.Combine(directory, "storage"), entry.Path, "storage");
@@ -216,6 +243,11 @@ public sealed class BackupManager
         ArgumentException.ThrowIfNullOrWhiteSpace(migrationsDirectory);
 
         var manifest = await VerifyAsync(directory, cancellationToken).ConfigureAwait(false);
+        if (manifest.Storage is not null && string.IsNullOrWhiteSpace(storageRoot))
+        {
+            throw new InvalidOperationException(
+                "The backup contains document objects; pass --storage-root to restore them with the database.");
+        }
 
         await using var connection = new NpgsqlConnection(connectionString);
         await connection.OpenAsync(cancellationToken).ConfigureAwait(false);
@@ -336,6 +368,7 @@ public sealed class BackupManager
             checks.AddRange(report.FinancialViolations.Select(v => "financial: " + v));
             checks.AddRange(report.ReferentialViolations.Select(v => "referential: " + v));
             checks.AddRange(report.MissingObjects.Select(v => "missing object: " + v));
+            checks.AddRange(report.ChecksumMismatches.Select(v => "checksum mismatch: " + v));
             checks.AddRange(report.IncompleteTables.Select(v => "incomplete: " + v));
             checks.Add($"tables={report.Tables}, rls={report.TablesWithRowLevelSecurity}");
             throw new BackupIntegrityException(
@@ -431,19 +464,33 @@ public sealed class BackupManager
 
         var missing = new List<string>();
         var orphaned = new List<string>();
+        var checksumMismatches = new List<string>();
         if (!string.IsNullOrWhiteSpace(storageRoot) && Directory.Exists(storageRoot))
         {
             var referenced = new HashSet<string>(StringComparer.Ordinal);
-            await using (var command = new NpgsqlCommand("select storage_path from platform.document;", connection))
+            await using (var command = new NpgsqlCommand(
+                "select storage_path, checksum_sha256 from platform.document;", connection))
             await using (var reader = await command.ExecuteReaderAsync(cancellationToken).ConfigureAwait(false))
             {
                 while (await reader.ReadAsync(cancellationToken).ConfigureAwait(false))
                 {
                     var path = reader.GetString(0);
                     referenced.Add(path);
-                    if (!File.Exists(Path.Combine(storageRoot, path)))
+                    var file = ConfineRelative(storageRoot, path, "storage");
+                    if (!File.Exists(file))
                     {
                         missing.Add(path);
+                        continue;
+                    }
+
+                    if (!reader.IsDBNull(1))
+                    {
+                        var expected = reader.GetString(1).Trim();
+                        var actual = Sha256(file);
+                        if (!string.Equals(actual, expected, StringComparison.OrdinalIgnoreCase))
+                        {
+                            checksumMismatches.Add(path);
+                        }
                     }
                 }
             }
@@ -499,12 +546,14 @@ public sealed class BackupManager
             referential,
             missing,
             orphaned,
+            checksumMismatches,
             incomplete,
             failedRestore,
             financial.Count == 0
             && referential.Count == 0
             && secured == tables
             && missing.Count == 0
+            && checksumMismatches.Count == 0
             && incomplete.Count == 0
             && !failedRestore);
     }
@@ -713,7 +762,7 @@ public sealed class BackupManager
 
         files.Sort((left, right) => string.CompareOrdinal(left.Path, right.Path));
         await Task.CompletedTask.ConfigureAwait(false);
-        return new BackupStorageManifest(files);
+        return new BackupStorageManifest(files, files.Count);
     }
 
     private static int RestoreStorage(

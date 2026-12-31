@@ -1,8 +1,9 @@
 # P1-007 — Backup and restore
 
-**Status:** implemented and tested for the database; object storage covered by a directory-level backup and
-consistency checks. A local, timed restore drill now exists (2026-11-22). Scheduling, retention, managed
-PITR and the production-target RTO remain open.
+**Status:** implemented and tested for the database and the document volume. The production backup workflow
+passes `--storage-root`, records the commit and storage file count in the manifest, and verifies
+`platform.document.checksum_sha256` against the restored bytes. A local, timed restore drill now exists
+(2026-11-22). Scheduling, retention, managed PITR and the production-target RTO remain open.
 
 ## What was delivered
 
@@ -28,9 +29,10 @@ PITR and the production-target RTO remain open.
 
 ## Test evidence
 
-`BackupRestoreTests` (13 tests, PostgreSQL 17 containers): tamper detection; restore into a new empty
+`BackupRestoreTests` (15 tests, PostgreSQL 17 containers): tamper detection; restore into a new empty
 database with all row counts matching; tenant/financial/audit preservation verified by value; refusal on
-non-empty and mis-confirmed targets; storage backup/restore plus missing and orphan detection.
+non-empty and mis-confirmed targets; storage backup/restore plus missing, orphan, checksum and file-count
+detection; refusal to restore a storage-bearing set without a storage root.
 
 Full suite at the time of writing: unit 244, integration 328, Release build 0 warnings / 0 errors.
 
@@ -44,6 +46,8 @@ Full suite at the time of writing: unit 244, integration 328, Release build 0 wa
   constraints, indexes, triggers, RLS policies and RLS status, not only columns.
 - `check --directory` compares every table's row count to the manifest; checks also cover cross-tenant
   attribution and identity-sequence alignment.
+- `check --storage-root` compares every registered `platform.document.checksum_sha256` with the restored
+  file bytes; the storage manifest also carries an explicit file count and per-file SHA-256.
 - Storage restore refuses a non-empty root unless `--replace` is passed.
 
 ## Measured drill (2026-11-22)
