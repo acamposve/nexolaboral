@@ -20,4 +20,20 @@ describe('OidcCallbackPage', () => {
     expect(auth.redirectCalls[0]).toContain('code=code-1');
     expect(window.location.search).toBe('');
   });
+
+  it('handles the callback under the configured base path', async () => {
+    window.history.replaceState({}, '', '/convenciones/auth/callback?code=code-1&state=state-1');
+    const auth = new FakeAuth({ token: null });
+    auth.callbackConsumed = true;
+
+    renderApp({
+      auth,
+      api: new FakeApi(),
+      route: '/convenciones/auth/callback',
+      basename: '/convenciones',
+    });
+
+    expect(await screen.findByRole('heading', { name: 'Documentos' })).toBeInTheDocument();
+    expect(window.location.search).toBe('');
+  });
 });

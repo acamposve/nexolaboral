@@ -35,7 +35,11 @@ function jsonResponse(body: unknown, status = 200): Response {
 
 function clientWith(
   fetchImpl: typeof fetch,
-  options: { navigate?: (url: string) => void; storage?: ReturnType<typeof memoryStorage>['storage'] } = {},
+  options: {
+    navigate?: (url: string) => void;
+    storage?: ReturnType<typeof memoryStorage>['storage'];
+    redirectUri?: string;
+  } = {},
 ) {
   const memory = memoryStorage();
   const navigate = options.navigate ?? vi.fn();
@@ -45,7 +49,7 @@ function clientWith(
       {
         authority: 'https://identity.example.test',
         clientId: 'convenciones-web',
-        redirectUri: 'https://app.example.test/auth/callback',
+        redirectUri: options.redirectUri ?? 'https://app.example.test/auth/callback',
       },
       {
         fetch: fetchImpl,
@@ -255,6 +259,40 @@ describe('OidcAuthClient', () => {
       'https://app.example.test/login',
     );
     expect(await auth.getAccessToken()).toBeNull();
+  });
+
+  it('keeps the authorize and logout URIs under the configured base path', async () => {
+    const fetchImpl = vi
+      .fn()
+      .mockResolvedValueOnce(jsonResponse({
+        ['access' + '_token']: 'access-1',
+        id_token: 'id-1',
+        refresh_token: 'refresh-1',
+        expires_in: 600,
+      }))
+      .mockResolvedValueOnce(jsonResponse({ sub: 'user-1' }));
+    const navigate = vi.fn();
+    const { auth } = clientWith(fetchImpl as unknown as typeof fetch, {
+      navigate,
+      redirectUri: 'https://app.example.test/convenciones/auth/callback',
+    });
+
+    await auth.signIn();
+    const authorize = new URL(vi.mocked(navigate).mock.calls[0]![0]);
+    expect(authorize.searchParams.get('redirect_uri')).toBe(
+      'https://app.example.test/convenciones/auth/callback',
+    );
+    await auth.completeAuthRedirect(
+      `https://app.example.test/convenciones/auth/callback?code=code-1&state=${authorizationState(navigate)}`,
+    );
+    vi.mocked(navigate).mockClear();
+
+    await auth.signOut();
+
+    const logout = new URL(vi.mocked(navigate).mock.calls[0]![0]);
+    expect(logout.searchParams.get('post_logout_redirect_uri')).toBe(
+      'https://app.example.test/convenciones/login',
+    );
   });
 
   it('accepts a development token without writing it to storage', async () => {

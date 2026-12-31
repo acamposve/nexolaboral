@@ -3,6 +3,7 @@ import { BrowserRouter } from 'react-router-dom';
 import { App } from './App';
 import { HttpApiClient, HttpPublicApi } from './lib/api';
 import { createAuthClient } from './lib/auth';
+import { routerBasename } from './lib/basePath';
 import './styles.css';
 
 const baseUrl = import.meta.env.VITE_API_BASE_URL ?? '';
@@ -19,7 +20,7 @@ if (container === null) {
 }
 
 createRoot(container).render(
-  <BrowserRouter>
+  <BrowserRouter basename={routerBasename(import.meta.env.BASE_URL)}>
     <App services={services} />
   </BrowserRouter>,
 );
