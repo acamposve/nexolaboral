@@ -27,7 +27,7 @@ en runtime.
 |---|---|---|---|---|
 | `platform_migrator` | Sí (bootstrap) | Aplicar `roles.sql` y migraciones; dueño del esquema | DDL / owner; sin uso por la API | No aplica (owner/superusuario en stage) |
 | `platform_app` | Sí | Evaluación, catálogos, health de solo lectura | `SELECT` en tablas de control plane y catálogos. Sin escritura, sin auditoría | Sí: `app.tenant_id` |
-| `platform_admin` | Sí | Endpoints `/v1/admin/*`; writer de auditoría e idempotencia en la misma transacción | `SELECT/INSERT/UPDATE` en tenants, `tenant_apps`, planes, feature definitions, tenant entitlements, tenant feature flags y kill switches; `SELECT/INSERT/DELETE` en `plan_entitlements`; `SELECT` en apps; `SELECT/INSERT/UPDATE/DELETE` en `idempotency_keys`. `INSERT` en auditoría vía `platform_audit_writer` | Sí: `current_user = 'platform_admin'` permite todas las filas |
+| `platform_admin` | Sí | Endpoints `/v1/admin/*`; writer de auditoría e idempotencia en la misma transacción; runtime de ASP.NET Core Identity/OpenIddict | `SELECT/INSERT/UPDATE` en tenants, `tenant_apps`, planes, feature definitions, tenant entitlements, tenant feature flags y kill switches; `SELECT/INSERT/DELETE` en `plan_entitlements`; `SELECT` en apps; `SELECT/INSERT/UPDATE/DELETE` en `idempotency_keys`; DML en `platform.users` y en las tablas `identity_*`; `SELECT` en `platform.memberships` para el claim `tenant_id`. `INSERT` en auditoría vía `platform_audit_writer` | Sí: `current_user = 'platform_admin'` permite todas las filas |
 | `platform_audit_writer` | No (grant group) | Agrupar el privilegio de append de auditoría; heredado por `platform_admin` | Sólo `INSERT` en `platform.entitlement_changes`. Sin `UPDATE`/`DELETE`/`TRUNCATE` | La tabla de auditoría no tiene RLS |
 | `platform_auditor` | Sí | Endpoint de lectura de cambios (`GET /v1/admin/changes`) | `SELECT` en `platform.entitlement_changes`, `platform.tenants` y `platform.apps` | No aplica a la tabla de auditoría; sin acceso a tablas tenant |
 
@@ -52,7 +52,7 @@ distinto (`ConnectionStrings:PlatformAdmin`) y la lectura de auditoría otro
 | Configuración | Rol | Uso |
 |---|---|---|
 | `ConnectionStrings:Platform` | `platform_app` | Evaluator, catálogos, readiness |
-| `ConnectionStrings:PlatformAdmin` | `platform_admin` | Administración, vistas cross-tenant, writer de auditoría |
+| `ConnectionStrings:PlatformAdmin` | `platform_admin` | Administración, vistas cross-tenant, writer de auditoría, Identity/OpenIddict |
 | `ConnectionStrings:PlatformAudit` | `platform_auditor` | `GET /v1/admin/changes` |
 
 En `Staging`/`Production` la API exige las tres conexiones al arrancar. En `Development` puede
@@ -111,8 +111,10 @@ el borde de la API son parte del control. Este riesgo residual está registrado 
   `after_state`, `change_type`, tenant/app/capability cuando aplica.
 - `UPDATE`/`DELETE`/`TRUNCATE` se rechazan con un trigger; además no existen grants para ellos.
 - El endpoint de lectura usa `platform_auditor`, no el rol que escribe.
-- No hay todavía un rol OIDC de usuario final; `actor_user_id` queda nulo en F0.1. El actor
-  temporal es `actor_subject` (por ejemplo `acamposve`).
+- El proveedor OIDC usa la conexión `PlatformAdmin`; no hay todavía un rol PostgreSQL dedicado
+  `platform_identity`. El identity provider no es todavía un rol OIDC de usuario final en la API:
+  `actor_user_id` queda nulo en F0.1 y el actor temporal es `actor_subject` (por ejemplo
+  `acamposve`).
 
 ## 6. Idempotencia administrativa
 

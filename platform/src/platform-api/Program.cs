@@ -11,6 +11,7 @@ using NexoLaboral.Platform.Api;
 using NexoLaboral.Platform.Api.Contracts;
 using NexoLaboral.Platform.Api.Domain;
 using NexoLaboral.Platform.Api.Endpoints;
+using NexoLaboral.Platform.Api.Identity;
 using NexoLaboral.Platform.Api.Infrastructure;
 using NexoLaboral.Platform.Api.Security;
 
@@ -73,8 +74,30 @@ builder.Services.Configure<OperatorTokenOptions>(
 
 builder.Services.AddPlatformRateLimiting(builder.Configuration);
 
+// The identity provider is enabled whenever the administrative database role is configured. In
+// Development without a database the health/version surface still starts; the OIDC endpoints are
+// simply absent instead of failing every request against an unconfigured provider.
+bool identityProviderEnabled = !string.IsNullOrWhiteSpace(platformAdminConnectionString);
+if (identityProviderEnabled)
+{
+    builder.Services.AddPlatformOidc(
+        builder.Configuration,
+        builder.Environment,
+        platformAdminConnectionString!);
+}
+
 builder.Services
-    .AddAuthentication(ServiceTokenDefaults.AuthenticationScheme)
+    .AddAuthentication(options =>
+    {
+        // AddIdentity configures the Identity cookie as the default scheme. The platform API's
+        // service-token endpoints must keep their original default-authenticate/challenge behaviour;
+        // OIDC endpoints select the cookie or validation scheme explicitly.
+        options.DefaultScheme = ServiceTokenDefaults.AuthenticationScheme;
+        options.DefaultAuthenticateScheme = ServiceTokenDefaults.AuthenticationScheme;
+        options.DefaultChallengeScheme = ServiceTokenDefaults.AuthenticationScheme;
+        options.DefaultSignInScheme = ServiceTokenDefaults.AuthenticationScheme;
+        options.DefaultForbidScheme = ServiceTokenDefaults.AuthenticationScheme;
+    })
     .AddScheme<AuthenticationSchemeOptions, ServiceTokenAuthenticationHandler>(
         ServiceTokenDefaults.AuthenticationScheme,
         _ => { });
@@ -156,6 +179,10 @@ app.MapEntitlementEndpoints();
 app.MapCatalogEndpoints();
 app.MapAdminEndpoints();
 app.MapAdminAuditEndpoints();
+if (identityProviderEnabled)
+{
+    app.MapOidcEndpoints();
+}
 
 app.Run();
 

@@ -29,6 +29,7 @@ almacenamiento. No se introduce una dependencia activa de Supabase en este repos
 | [docs/adr/](docs/adr/README.md) | ADR-001 identidad, ADR-002 tenancy/RLS, ADR-003 entitlements, ADR-004 almacenamiento/catálogos |
 | [docs/DB_ROLES.md](docs/DB_ROLES.md) | Roles PostgreSQL exactos: lectura, administración, append, auditoría e idempotencia |
 | [docs/OIDC_SESSION_CONTRACT.md](docs/OIDC_SESSION_CONTRACT.md) | Contrato propuesto de OIDC/BFF, sesión y reemplazo gradual de HMAC |
+| [docs/OIDC_PROVIDER.md](docs/OIDC_PROVIDER.md) | Primer corte implementado del proveedor OIDC: endpoints, claims, claves y límites |
 | [docs/openapi/platform-api.v1.yaml](docs/openapi/platform-api.v1.yaml) | Contrato HTTP/OpenAPI del control plane |
 | [docs/F0_13_RISKS_AND_LIMITATIONS.md](docs/F0_13_RISKS_AND_LIMITATIONS.md) | Riesgos, matriz local y pendientes de F0.13 (cierre F1) |
 | [docs/F0_2_RISKS_AND_LIMITATIONS.md](docs/F0_2_RISKS_AND_LIMITATIONS.md) | Riesgos, límites y verificación de F0.2 |
@@ -40,7 +41,7 @@ almacenamiento. No se introduce una dependencia activa de Supabase en este repos
 ```text
 src/platform-api/     API F0.2 (.NET 10): evaluación, catálogos, administración, auditoría e idempotencia
 src/dashboard/        Dashboard React + Vite (mapeos, toggles y auditoría; sólo consume el API)
-db/                   roles.sql, migraciones 0001-0005 y seed sintético de dev
+db/                   roles.sql, migraciones 0001-0007 y seed sintético de dev
 deploy/               compose.stage.yml, Caddyfile y bootstrap de PostgreSQL
 scripts/              migrate.sh, test-integration.sh y helpers de tokens de desarrollo
 tests/                Unit tests e integration tests HTTP contra PostgreSQL real
@@ -101,7 +102,8 @@ curl -sS -X PUT http://localhost/v1/admin/kill-switches/avila.mantenimiento \
 
 El dashboard pide ese operator token en pantalla y lo mantiene sólo en memoria. Para la vista de
 auditoría el token además debe incluir `platform.audit.read`. Es un puente temporal F0.2; el
-objetivo es OIDC propio con BFF, cookie de sesión y MFA
+proveedor OIDC propio ya tiene un primer corte ([estado](docs/OIDC_PROVIDER.md)), mientras que el
+BFF, la cookie de sesión y MFA siguen siendo objetivo
 ([contrato](docs/OIDC_SESSION_CONTRACT.md)). No se usa Supabase Auth.
 
 > No aplicar `db/dev/` en producción. Los tokens `op1.*` y `v1.*` son bridges de stage y no

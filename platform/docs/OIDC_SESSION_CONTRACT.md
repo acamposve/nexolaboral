@@ -1,6 +1,8 @@
 # Contrato técnico OIDC y sesión (ADR-001) — F0.2
 
-**Estado:** contrato propuesto; **no implementado** en F0.2.
+**Estado:** contrato propuesto; transporte OIDC implementado en un primer corte (ver
+[OIDC_PROVIDER.md](OIDC_PROVIDER.md)). BFF/sesión de navegador, MFA, account links, client
+credentials y revocación siguen pendientes.
 **Alcance:** identidad de usuarios de plataforma (operadores, auditores y, más adelante, miembros
 de tenant). No define la identidad local de Ávila, BP Laboral o Convenciones.
 **Relación:** ADR-001, ADR-002, ADR-003, [DB_ROLES.md](DB_ROLES.md).
@@ -228,7 +230,10 @@ Cualquier implementación OIDC debe conservar estos invariantes:
 8. Los roles PostgreSQL de lectura/admin/auditoría y sus grants no se amplían por conveniencia de
    la UI.
 
-## 9. Esquema objetivo (propuesta, no migrada en F0.2)
+## 9. Esquema objetivo (identidad/OIDC migrados en 0007; sesiones y account_links pendientes)
+
+La migración `0007_identity_oidc.sql` crea/extiende las tablas de Identity y OpenIddict y los
+grants de `platform_admin`; `platform.sessions` y `platform.account_links` siguen sin migrar.
 
 Además de `platform.users` y `platform.memberships` existentes:
 
