@@ -55,6 +55,9 @@ const AUTH_DETAILS: Record<string, string> = {
   auth_state_missing: 'No se encontró el estado del inicio de sesión. Vuelva a intentarlo.',
   auth_state_mismatch: 'El estado del inicio de sesión no coincide. Vuelva a intentarlo.',
   auth_code_missing: 'El proveedor no devolvió el código de autorización. Vuelva a intentarlo.',
+  auth_id_token_missing: 'El proveedor no devolvió el token de identidad necesario. Vuelva a intentarlo.',
+  auth_id_token_invalid: 'El token de identidad del proveedor no es válido.',
+  auth_nonce_mismatch: 'El nonce del inicio de sesión no coincide. Vuelva a intentarlo.',
   token_exchange_failed: 'No se pudo completar el inicio de sesión. Vuelva a intentarlo.',
   userinfo_failed: 'No se pudo leer el perfil del proveedor de identidad.',
 };

@@ -54,6 +54,7 @@ interface TokenResponse {
 interface PendingAuthorization {
   state: string;
   verifier: string;
+  nonce: string;
 }
 
 const PKCE_STORAGE_KEY = 'convenciones.oidc.pkce';
@@ -93,11 +94,12 @@ export class OidcAuthClient implements AuthClient {
   async signIn(): Promise<void> {
     const state = randomBase64Url(16);
     const verifier = randomBase64Url(32);
+    const nonce = randomBase64Url(16);
     const challenge = await sha256Base64Url(verifier);
 
     this.storage.setItem(
       PKCE_STORAGE_KEY,
-      JSON.stringify({ state, verifier } satisfies PendingAuthorization),
+      JSON.stringify({ state, verifier, nonce } satisfies PendingAuthorization),
     );
 
     const url = new URL(`${this.authority}/connect/authorize`);
@@ -109,6 +111,7 @@ export class OidcAuthClient implements AuthClient {
       state,
       code_challenge: challenge,
       code_challenge_method: 'S256',
+      nonce,
     }).toString();
 
     this.navigate(url.toString());
@@ -210,7 +213,22 @@ export class OidcAuthClient implements AuthClient {
       this.clearPendingAuthorization();
       throw new AuthError('token_exchange_failed', 'No se pudo contactar al proveedor de identidad.');
     }
-    const tokens = await readTokenResponse(response);
+
+    let tokens: TokenResponse;
+
+    try {
+      tokens = await readTokenResponse(response);
+    } catch (failure) {
+      this.clearPendingAuthorization();
+      throw failure;
+    }
+
+    try {
+      validateIdTokenNonce(tokens, pending.nonce);
+    } catch (failure) {
+      this.clearPendingAuthorization();
+      throw failure;
+    }
 
     this.storeTokens(tokens);
     this.clearPendingAuthorization();
@@ -349,8 +367,9 @@ export class OidcAuthClient implements AuthClient {
       if (
         typeof parsed.state === 'string'
         && typeof parsed.verifier === 'string'
+        && typeof parsed.nonce === 'string'
       ) {
-        return { state: parsed.state, verifier: parsed.verifier };
+        return { state: parsed.state, verifier: parsed.verifier, nonce: parsed.nonce };
       }
     } catch {
       // Fall through: an unreadable transaction is treated as missing.
@@ -452,4 +471,60 @@ async function readTokenResponse(response: Response): Promise<TokenResponse> {
   }
 
   return payload;
+}
+
+function validateIdTokenNonce(tokens: TokenResponse, expectedNonce: string): void {
+  if (typeof tokens.id_token !== 'string' || tokens.id_token === '') {
+    throw new AuthError(
+      'auth_id_token_missing',
+      'El proveedor no devolvió el token de identidad necesario para validar la sesión.',
+    );
+  }
+
+  const nonce = readIdTokenNonce(tokens.id_token);
+
+  if (nonce === null) {
+    throw new AuthError(
+      'auth_id_token_invalid',
+      'El token de identidad del proveedor no es válido.',
+    );
+  }
+
+  if (nonce !== expectedNonce) {
+    throw new AuthError(
+      'auth_nonce_mismatch',
+      'El nonce del inicio de sesión no coincide.',
+    );
+  }
+}
+
+function readIdTokenNonce(idToken: string): string | null {
+  const parts = idToken.split('.');
+
+  if (parts.length !== 3) {
+    return null;
+  }
+
+  const payloadPart = parts[1];
+  if (payloadPart === undefined) {
+    return null;
+  }
+
+  try {
+    const payload = JSON.parse(
+      new TextDecoder().decode(base64UrlDecode(payloadPart)),
+    ) as { nonce?: unknown };
+
+    return typeof payload.nonce === 'string' ? payload.nonce : null;
+  } catch {
+    return null;
+  }
+}
+
+function base64UrlDecode(value: string): Uint8Array {
+  const padded = value.replace(/-/g, '+').replace(/_/g, '/')
+    .padEnd(value.length + ((4 - (value.length % 4)) % 4), '=');
+  const binary = atob(padded);
+
+  return Uint8Array.from(binary, (character) => character.charCodeAt(0));
 }

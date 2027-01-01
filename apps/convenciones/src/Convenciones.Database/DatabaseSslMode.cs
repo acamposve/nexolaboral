@@ -1,11 +1,11 @@
 using Npgsql;
 
-namespace Convenciones.Api.Infrastructure;
+namespace Convenciones.Database;
 
 /// <summary>
 /// Reads the TLS mode for the connection string assembled from the separate <c>Database__*</c> parts.
 /// </summary>
-internal static class DatabaseSslMode
+public static class DatabaseSslMode
 {
     /// <summary>
     /// The historical deployment behaviour. A deployment that does not configure

@@ -177,6 +177,7 @@ public sealed class OidcIntegrationTests(PlatformApiFixture fixture)
         JsonWebToken validatedIdToken = await ValidateAsync(idToken, issuer, clientId, jwks);
         Assert.Equal(userId.ToString(), validatedIdToken.Subject);
         Assert.Equal(email, validatedIdToken.Claims.First(claim => claim.Type == Claims.Email).Value);
+        Assert.Equal(nonce, validatedIdToken.Claims.First(claim => claim.Type == Claims.Nonce).Value);
 
         using HttpRequestMessage userInfoRequest = new(HttpMethod.Get, "/connect/userinfo");
         userInfoRequest.Headers.Authorization = new AuthenticationHeaderValue("Bearer", accessToken);

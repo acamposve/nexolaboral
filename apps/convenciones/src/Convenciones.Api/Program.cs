@@ -2,6 +2,7 @@ using Convenciones.Agreements;
 using Convenciones.Api.Endpoints;
 using Convenciones.Api.Infrastructure;
 using Convenciones.Clauses;
+using Convenciones.Database;
 using Convenciones.Documents;
 using Convenciones.Identity;
 using Convenciones.Legal;

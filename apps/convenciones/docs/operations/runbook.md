@@ -58,7 +58,7 @@ Owner by whatever channel the team already uses", and that gap is visible rather
 | `processing.queue.oldest_age_seconds`, `processing.queue.depth` | OpenTelemetry `Convenciones.Operations` | oldest age below threshold, depth small | age growing, depth growing |
 | `processing.worker.heartbeat_age_seconds`, `processing.worker.heartbeat_present` | same | present and current | `0`/absent or age above threshold |
 | `processing.operations.sample_failures` | same | 0 | increasing: the sampler cannot read the database |
-| Deploy outcome | `.github/workflows/convenciones-deploy.yml` run | green | red, or green with a failing `/health/ready` wait |
+| Deploy outcome | `.github/workflows/convenciones-deploy.yml` run; platform changes additionally use `.github/workflows/platform-deploy.yml` | green | red, or green with a failing `/health/ready` wait |
 
 ### 2.1 Reaching `/health/ops`
 
@@ -225,8 +225,9 @@ into an isolated environment and cutting over is (§3.1), and it is an owner dec
   there is no backup schedule: backups happen when an operator runs one.
 - Storage is a separate recovery domain. A database backup alone cannot recover a lost document
   ([P1-007 §5](p1-007-backup-restore.md#5-consistency-between-database-and-storage-snapshots)).
-  The production backup workflow includes the documents volume in the same set and verifies
-  `platform.document.checksum_sha256`; a manual `create` without `--storage-root` remains database-only.
+  The unified `.github/workflows/convenciones-backup.yml` includes the database and the
+  `convenciones_documents_data` volume in the same set and verifies `platform.document.checksum_sha256`;
+  a manual `create` without `--storage-root` remains database-only.
 
 ## 6. Worker kill-switch
 

@@ -7,6 +7,7 @@
   </PropertyGroup>
 
   <ItemGroup>
+    <ProjectReference Include="..\Convenciones.Database\Convenciones.Database.csproj" />
     <ProjectReference Include="..\Convenciones.Agreements\Convenciones.Agreements.csproj" />
     <ProjectReference Include="..\Convenciones.Catalog\Convenciones.Catalog.csproj" />
     <ProjectReference Include="..\Convenciones.Clauses\Convenciones.Clauses.csproj" />

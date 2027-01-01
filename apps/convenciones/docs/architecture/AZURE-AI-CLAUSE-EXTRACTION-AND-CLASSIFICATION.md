@@ -2,7 +2,11 @@
 
 **Status:** proposal for approval · **Date:** 2026-10-31
 **Platform decision:** Microsoft Azure AI for document and language intelligence. Application hosting and
-Supabase PostgreSQL stay where they are.
+the platform PostgreSQL (`platform-postgres`) stay where they are.
+
+**A5 deployment update (2026-12-31):** the deployed identity is `platform-oidc`, storage is the local
+`convenciones_documents_data` volume and the database is `platform-postgres`; Supabase references below
+are historical design assumptions. Current topology: [deployment.md](../operations/deployment.md).
 
 **How to read this document:** items marked **VERIFIED** were read in the source or in official
 Microsoft documentation during this research; items marked **PROPOSED** are design decisions awaiting
@@ -45,12 +49,12 @@ inside the existing application and database.
 | Area | Current state |
 |---|---|
 | Runtime | .NET 10 modular monolith (`Convenciones.Api`), single droplet + compose (api, web) |
-| Data | Supabase PostgreSQL 17 through the IPv4 session pooler; EF Core 10 + Npgsql |
-| Storage | Private Supabase Storage bucket `documents`; keys `{companyId}/{yyyy}/{MM}/{documentId}.pdf` |
+| Data | `platform-postgres` (PostgreSQL 18) on the shared droplet; EF Core 10 + Npgsql |
+| Storage | Private `convenciones_documents_data` volume; keys `{companyId}/{yyyy}/{MM}/{documentId}.pdf` |
 | Upload | `POST /documents`, PDF only, ≤ 20 MiB, PdfPig validation, checksum |
 | Text extraction | `POST /documents/{id}/extract`, **synchronous**, `200` with final state; states `NotRequested/Requested/InProgress/Completed/Failed`; 3 attempts; `platform.document_text` |
 | Async processing | **None.** ADR-018 records it; `202 + polling` is the documented path (FUT-01) |
-| Auth | Supabase JWT (ES256, OIDC discovery); capability checks per endpoint |
+| Auth | Platform OIDC JWT (discovery/JWKS); capability checks per endpoint |
 | Tenancy | `TenantScope.CanAccess` in code (`DocumentAccess`); RLS on `platform.document` is capability-only, **not** company-scoped |
 | Audit | `IAuditable` + interceptor, same transaction |
 | Frontend | Documents screen with **Procesar** → `POST /documents/{id}/extract`; no polling |
@@ -65,7 +69,7 @@ classification, processing API, UI.
 
 - Hosting stays on the existing DigitalOcean droplet; **no** Azure App Service, Functions, Container
   Apps, Azure SQL or Azure PostgreSQL.
-- Supabase remains the database; Azure AI is consumed as a **remote API**.
+- `platform-postgres` remains the database; Azure AI is consumed as a **remote API**.
 - Azure resources are billed separately and provisioned manually by the Product Owner.
 - The droplet is IPv4-only; Azure AI public endpoints are reachable over TLS. Private endpoints would
   require Azure networking the droplet does not have (**ASSUMPTION**: public endpoint + IP/network
@@ -96,7 +100,7 @@ sequenceDiagram
     actor U as Usuario
     participant SPA as SPA
     participant API as API .NET
-    participant DB as Supabase PostgreSQL
+    participant DB as platform-postgres
     participant W as Worker
     participant DI as Azure Document Intelligence
     participant F as Azure AI Foundry
@@ -132,8 +136,8 @@ exists.
 flowchart LR
     U[Usuario] --> SPA[SPA]
     SPA --> API[API .NET en DigitalOcean]
-    API --> DB[(Supabase PostgreSQL)]
-    API --> ST[(Supabase Storage)]
+    API --> DB[(platform-postgres)]
+    API --> ST[(convenciones_documents_data)]
     W[Worker .NET] --> DB
     W --> ST
     W -->|Entra service principal| DI[Azure Document Intelligence<br/>prebuilt-layout v4.0]
@@ -219,7 +223,7 @@ The bake-off is the evidence, and its result is recorded in the design's addendu
 
 ## 9. Document preparation strategy
 
-1. Download the PDF from Supabase Storage with the existing adapter; never expose a signed URL to the browser.
+1. Download the PDF from the private documents volume with the existing adapter; never expose a permanent URL to the browser.
 2. **DI Layout** (or PdfPig fallback) produces, per page: text, spans, paragraphs, roles, bboxes, tables.
 3. Normalise: trim, collapse whitespace, fix hyphenation at line ends, keep a map from normalised
    offsets to original offsets.
@@ -392,7 +396,7 @@ with tokens_in ≈ normalised_chars/4, tokens_out ≈ clauses×120 (extraction) 
 
 With DI Read instead of Layout (if paragraph roles are not needed), the page line drops substantially;
 the bake-off measures whether Layout earns its cost. At 1,000 contracts/month the planning range is
-**$100–350/month** of Azure AI, plus the existing $12 droplet and Supabase. A per-run budget and a
+**$100–350/month** of Azure AI, plus the existing $12 droplet. A per-run budget and a
 monthly per-company cap are mandatory before real traffic.
 
 ## 19. Testing and evaluation

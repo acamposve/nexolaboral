@@ -1,6 +1,6 @@
 # Constitution — Convenciones
 
-**Version:** 1.3.1
+**Version:** 1.4.0
 **Status:** Ratified
 **Ratified:** Task 1 (`task/1-project-constitution`)
 **Amended:** 1.1.0 — Task 1, second review. Resolved D-1 (reference catalog seed) and D-2 (root
@@ -12,6 +12,9 @@ See the [amendment log](#amendment-log) and
 [operations/legacy-removal.md](operations/legacy-removal.md).
 **Amended:** 1.3.1 — T16 follow-up. The Product Owner confirmed the original MySQL infrastructure was
 decommissioned; Art. IX.1 now records that rotation is not applicable, and the archive was deleted.
+**Amended:** 1.4.0 — A5. The deployed baseline is `platform-postgres`, `platform-oidc` and a local
+private document volume, with SQL migrations applied by `Convenciones.Migrator`; original Supabase
+requirements are superseded.
 **Supersedes:** the legacy `constitucion.md` referenced by the historical README, which does not exist in this repository and is treated as withdrawn.
 
 This document is the highest authority for engineering decisions in this project. Any
@@ -44,7 +47,7 @@ In scope, confirmed by the Product Owner:
 4. **Clause comparison** — the intelligence core: linking equivalent clauses across agreements and to legal articles by a shared comparison heading.
 5. **Public portal** — published agreements and news.
 6. **Administration** — master data, users, roles, permissions, all managed inside the application.
-7. **Authentication & authorization** — via Supabase Auth, with PostgreSQL RLS as the row-level enforcement layer. Exactly one **SuperAdmin** is provisioned at first run; every other account is created in-app (Art. VI.6).
+7. **Authentication & authorization** — via the platform OIDC provider, with PostgreSQL RLS as the row-level enforcement layer. Exactly one **local SuperAdmin** is provisioned at first run; every other local account is created in-app (Art. VI.6).
 
 Out of scope for the MVP: any data migration from MySQL, microservices, mobile applications,
 offline operation, third-party integration without a named requirement.
@@ -57,11 +60,11 @@ These are constraints, not suggestions. Deviating requires an approved amendment
 |---|---|
 | Backend | C# / ASP.NET Core on .NET |
 | Orchestration & observability | .NET Aspire |
-| Database | PostgreSQL hosted on Supabase |
+| Database | PostgreSQL on the shared platform (`platform-postgres`) |
 | Data access | Entity Framework Core with Npgsql |
 | Frontend | React + Vite + Material UI (MUI) |
 | Styling | **No Tailwind CSS.** MUI's styling system only. |
-| Identity | Supabase Auth; `Storage` for binary assets; RLS for row-level rules |
+| Identity | Platform OIDC (`platform-oidc`); `convenciones_documents_data` private volume for binary assets; RLS for row-level rules |
 | Testing & CI | Automated tests, GitHub Actions |
 | Schema | Version-controlled migrations committed to Git |
 
@@ -71,7 +74,7 @@ it (Art. XII.1).
 ## Art. IV — Architecture rules
 
 1. **Modular monolith.** A single deployable backend. No microservices for the MVP.
-2. **Clean Architecture.** Dependencies point inward: Domain ← Application ← Infrastructure/API. The Domain layer references no framework, no EF Core types, and no Supabase SDK.
+2. **Clean Architecture.** Dependencies point inward: Domain ← Application ← Infrastructure/API. The Domain layer references no framework, no EF Core types, and no identity-provider SDK.
 3. **Domain-Driven Design is mandatory, applied where it earns its place.** Business capabilities are modelled as bounded contexts with aggregates, entities, value objects, invariants, and domain services.
    - An **aggregate** is used wherever an invariant spans several rows. An "aggregate" with no invariant spanning its parts is a defect, not a pattern.
    - Plain entities and application services are used where CRUD genuinely suffices. Wrapping reference data in aggregates, repositories, and domain events is prohibited.
@@ -93,7 +96,7 @@ it (Art. XII.1).
 3. **Reference catalogs may be seeded.** Countries, states, municipalities, comparison headings, and similar reference data ship as a **curated, hand-authored dataset** that is reviewed as source code and committed with the migrations. This is reference data authored for the new system — never a MySQL export, never business records, never personal data. Any seeded catalog must be individually justifiable; seeding is a convenience for an empty database, not a migration in disguise.
 4. **Constraints belong in the database.** Referential integrity, uniqueness, nullability, and state validity are declared as real constraints (`FK`, `CHECK`, `UNIQUE`, `NOT NULL`). The legacy reliance on implicit, application-only relationships is explicitly rejected.
 5. **Types are honest.** Temporal values use `date`/`timestamptz`, never text. States use typed enumerations, never free strings. Legacy sentinels such as `'0000-00-00'` or numeric state codes stored as `char(3)` must not reappear.
-6. **Migrations are code.** Every schema change is a committed EF Core migration. Destructive migrations require explicit review approval.
+6. **Migrations are code.** Every schema change is a committed SQL migration under `supabase/migrations`, applied by `Convenciones.Migrator`. Destructive migrations require explicit review approval.
 7. **Auditability is designed in.** Created/updated timestamps and an audit trail where a requirement calls for it. The legacy system had none; auditability is a new requirement, not a preserved behavior.
 
 ## Art. VI — Security & identity
@@ -101,13 +104,13 @@ it (Art. XII.1).
 1. **Least privilege.** Roles exist only to support a named requirement. The legacy roles (`Master`, `Operador`, `Transcriptor`) are evidence of intent, not a specification to reproduce.
 2. **Authorization is server-side.** RLS and API-level checks are both enforced; a UI-only restriction is not a control.
 3. **Secrets never enter Git.** Connection strings, keys, and tokens live in user-secrets or environment configuration. The legacy `local/configuracion.php` credentials are compromised-by-history and must never be reused.
-4. **No remote mutation without approval.** Nothing is executed against remote Supabase — no migration, no schema change, no data write — without explicit Product Owner approval. Local environments are the default target.
+4. **No remote mutation without approval.** Nothing is executed against a remote platform database — no migration, no schema change, no data write — without explicit Product Owner approval. Local environments are the default target.
 5. **Personal data.** Legacy records contain identifiable individuals (representatives, contract holders). Such data is never committed to this repository and never seeded into development environments.
-6. **Bootstrap once, then delegate.** A fresh deployment provisions **exactly one SuperAdmin** at first run; this is the only account created outside the application. Requirements:
+6. **Bootstrap once, then delegate.** A fresh deployment provisions **exactly one local SuperAdmin** at first run. Platform identities are provisioned by the platform owner through `POST /v1/admin/users`; a platform identity does not grant local capabilities until a local account exists. Requirements:
    - No default, hard-coded, or committed credential. The bootstrap credential is supplied at setup time (environment/user-secret) or through a one-time claim flow, and is never printed to logs or stored in the repository.
    - The bootstrap path is **idempotent**: re-running it must not create a second SuperAdmin or overwrite an existing one.
    - The bootstrap mechanism is **disabled or inert once a SuperAdmin exists**, so it cannot be replayed as an escalation path.
-   - Every other user, administrator, role, and permission is created **inside the application** by an authorised administrator. There are no further out-of-band accounts, and no seeded users of any kind.
+   - Every other local account, role, and permission is created **inside the application** by an authorised administrator. There are no seeded local users of any kind.
 
 ## Art. VII — Testing & CI
 
@@ -195,7 +198,7 @@ No open decisions at this time.
 | Do not migrate data from MySQL; dump is for analysis only | Art. V.2, Art. IX.3 |
 | Design a new PostgreSQL schema; no mechanical translation | Art. V.1, Art. V.3 |
 | Never modify or delete legacy files or the dump | Art. IX.1 |
-| No remote Supabase changes without approval | Art. VI.4 |
+| No remote platform database changes without approval | Art. VI.4 |
 | Do not implement features without clear requirements | Art. XII.4 |
 | Never invent business rules; document uncertainty | Art. XII.3, Art. XIII |
 | No microservices for the MVP | Art. IV.1 |
@@ -225,3 +228,4 @@ No open decisions at this time.
 | 1.1.0 | Added SuperAdmin first-run bootstrap; all other accounts in-app | Art. II.6–7, **Art. VI.6 (new)** | Product Owner |
 | 1.3.0 | Legacy tree and MySQL dump removed from the repository (T16); Art. IX.1 amended so the committed analysis is the retained evidence and the removed material is archived outside Git. Reason: committed credentials (Art. VI.3) and personal data (Art. VI.5, Art. VII.4, Art. XI.2). Deletion does not rotate credentials; rotation is outstanding | **Art. IX.1**, Art. VI.3, Art. VI.5 | Product Owner (T16 approval) |
 | 1.3.1 | Recorded the Product Owner's decommissioning decision: the legacy MySQL servers no longer exist, sets A–D belonged only to them, and rotation is not applicable. The legacy archive and `local/` configuration were deleted as valueless | **Art. IX.1** | Product Owner (decision 2026-10-31) |
+| 1.4.0 | A5: deployed baseline moved to `platform-postgres`, `platform-oidc` and the local `convenciones_documents_data` volume; SQL migrations are applied by `Convenciones.Migrator`; platform identities are provisioned through `POST /v1/admin/users` and local accounts remain in-app | Art. II.7, **Art. III**, Art. IV.2, Art. V.6, Art. VI.4, **Art. VI.6** | Product Owner (A5 documentation closure) |

@@ -1,7 +1,8 @@
 # Security model — Convenciones
 
-**Status: proposed for approval.** Choices needing sign-off are **[A-nn]**, listed in
-[decisions.md](decisions.md#decisions-requiring-approval).
+**Status: implemented and deployed in staging (A5, 2026-12-31).** The original approval items remain
+marked **[A-nn]** in [decisions.md](decisions.md#decisions-requiring-approval); deployment topology is
+in [deployment.md](../operations/deployment.md).
 
 This document answers: who the caller is, what they may do, what is recorded, and how the legacy
 system's documented security failures are designed out rather than patched.
@@ -17,10 +18,10 @@ Each legacy failure has a design response, not a mitigation:
 | Legacy failure | Structural answer here |
 |---|---|
 | §S2 — authentication bypassed by hardcoded bootstrap (`$nombreses = "Alex"`, `$t_usuario = 1`) | No hardcoded identity anywhere; the only privileged bootstrap is a one-time, inert-after-use endpoint (§2.3) |
-| §S3 — plaintext passwords compared with `LIKE` | Credentials never touch our database; Supabase Auth hashes them (§2.1) |
+| §S3 — plaintext passwords compared with `LIKE` | Credentials never touch the Convenciones database; the platform OIDC provider hashes them (§2.1) |
 | §S5 — 43 permission checks, 32 of them on read screens; 1 of 55 write screens | Capability checks on **every** endpoint by policy, verified by a test that enumerates all endpoints (§3.4) |
 | §S4 — SQL built by string concatenation; "quoting" helper escaping only `'` | EF Core parameterises everything; **no raw SQL** outside migrations and reviewed read projections (§5.1) |
-| §S7 — uploads named by the client, typed by the client MIME, `chmod 0777`, web-served | Private bucket, server-sniffed content type, generated storage keys, signed short-lived downloads (§6) |
+| §S7 — uploads named by the client, typed by the client MIME, `chmod 0777`, web-served | Private `convenciones_documents_data` volume, server-sniffed content type, generated document ids, API-streamed downloads with tenant checks (§6) |
 | §S8 — rich text stored and re-emitted raw, zero `htmlspecialchars` | Server-side allow-list sanitisation on write (§5.2) |
 | §S9 — destructive actions over GET, no CSRF protection | Bearer tokens (not cookies) and no `GET` mutations, so CSRF has no vector (§5.3) |
 | §S10 — no session regeneration, no cookie flags | Tokens, not server sessions; short-lived access tokens with refresh (§2.2) |
@@ -31,30 +32,37 @@ Each legacy failure has a design response, not a mitigation:
 
 ## 2. Authentication
 
-### 2.1 Delegation to Supabase Auth
+### 2.1 Delegation to platform OIDC
 
-Identity is **Supabase Auth (GoTrue)**. The application stores **no password, no hash, no salt, no
-reset token**. This is mandated (Art. III) and it also deletes the entire class of defect the legacy
-system had: `Clave_usuario varchar(20)` holding plaintext (DS-31).
+Identity is the platform OIDC provider (`platform-oidc`, served by `platform-api` with ASP.NET Core
+Identity + OpenIddict). Convenciones stores **no password, no hash, no salt, no reset token**. This is
+still mandated (Art. III) and deletes the legacy defect: `Clave_usuario varchar(20)` holding plaintext
+(DS-31).
 
-`identity_users` in our schema is a **profile and authorisation record**, keyed by the Supabase `sub`
-claim. It exists because authorisation needs roles, capabilities, blocking and expiry — none of which
-Supabase Auth models.
+`platform.user_account` in the Convenciones database is a **profile and authorisation record**, keyed by
+the platform `sub` claim. It exists because authorisation needs roles, capabilities, blocking and
+expiry — none of which the platform identity provider models per application. The platform identity is
+provisioned with `POST /v1/admin/users` (or through the Convenciones invitation endpoint); the local
+account is provisioned separately or by the same invitation flow.
 
 ```mermaid
 sequenceDiagram
     actor U as User
     participant S as SPA
-    participant SA as Supabase Auth
+    participant SA as platform-oidc (platform-api)
     participant API as API
     participant DB as PostgreSQL
 
-    U->>S: email + password
-    S->>SA: signInWithPassword
-    SA-->>S: access_token (1 h) + refresh_token
+    U->>S: click Iniciar sesión
+    S->>SA: redirect /connect/authorize (PKCE, state, nonce)
+    U->>SA: email + password on the provider page
+    SA-->>S: authorization code + state
+    S->>SA: /connect/token (code + PKCE verifier)
+    SA-->>S: access_token + id_token + refresh_token
+    S->>S: validate state and ID-token nonce; hold tokens in memory
     S->>API: GET /me  · Authorization: Bearer <access_token>
     API->>API: validate JWT signature (JWKS, cached) · exp · iss · aud
-    API->>DB: SET LOCAL request.jwt.claims = '<claims>'
+    API->>DB: SET ROLE app_api · set request.jwt.claims from the verified token
     API->>DB: SELECT profile + roles + capabilities for sub
     DB-->>API: rows (RLS applied)
     API-->>S: user · roles · effective capabilities
@@ -63,13 +71,11 @@ sequenceDiagram
 
 ### 2.2 Token handling in the SPA **[A-34]**
 
-Recommended: **access token in memory only**, `refresh_token` in a `HttpOnly; Secure; SameSite=Strict`
-cookie managed by Supabase's client, access token never persisted to `localStorage`.
-
-Tradeoff: a page reload loses the in-memory token and requires a silent refresh (one extra round-trip,
-sub-100 ms locally). That is the correct trade for a system whose domain is legal documents. If you
-prefer reload resilience over that hardening, the alternative is `sessionStorage`, which exposes the
-token to any XSS — the very risk §5.2 exists to remove.
+**Access, ID and refresh tokens stay in memory only.** The short-lived Authorization Code transaction
+`{ state, verifier, nonce }` is kept in `sessionStorage` so it can survive the redirect, and is removed
+as soon as the callback consumes it. Access tokens are never written to `localStorage`; no refresh
+token is stored in a cookie. The SPA validates the authorization `state` and the ID-token `nonce`; the
+provider page owns the password. A page reload loses the in-memory session by design.
 
 ### 2.3 The bootstrap SuperAdmin (constitution Art. VI.6)
 
@@ -78,7 +84,7 @@ A fresh deployment must produce exactly one privileged account. Design:
 | Requirement (Art. VI.6) | Implementation |
 |---|---|
 | Exactly one SuperAdmin, created outside the app | `POST /auth/bootstrap` calls `platform.bootstrap_first_admin`, guarded by "no account exists at all" — not by a role, which would let a second account slip in before the grant |
-| No default, hard-coded, or committed credential | The caller supplies email, display name and the Supabase auth **subject**; no password exists in the API, the database or any migration |
+| No default, hard-coded, or committed credential | The caller supplies email, display name and the platform OIDC **subject**; no password exists in the API, the database or any migration |
 | Idempotent | A second call returns `409 invalid_state`; it never creates a second account or overwrites the first |
 | Inert once a SuperAdmin exists | The function takes an **exclusive lock** on `platform.user_account` and re-checks inside the write, so concurrent calls serialise and the loser is refused |
 | No other out-of-band accounts | There is no seeding of users anywhere — not in migrations, not in the reference-data seed, not in tests against a real environment |
@@ -91,14 +97,11 @@ stateDiagram-v2
     Configured --> [*]: all later users via /users (Art. VI.6)
 ```
 
-**The API does not create the Supabase Auth user.** It has no Admin API key and holds no credential; the operator creates the auth user out of band (dashboard or Admin API) and provisions the account here with that subject (ADR-027).
-
-**The one gap I cannot close from the repository:** whether Supabase Auth's own sign-up endpoint should
-be disabled. If public sign-up is enabled on the Supabase project, anyone can create an *authenticated*
-account — harmless (they get no roles and every endpoint returns `403`), but it is attack surface and it
-makes "no out-of-band accounts" untrue at the identity layer. **[A-35]** Confirm sign-ups are disabled
-on the Supabase project; if they must stay open, the API must reject tokens for `sub`s without a
-provisioned profile, which it does by default (no profile ⇒ `403 capability_required`).
+**The bootstrap endpoint does not create the platform identity.** The operator provisions the platform
+OIDC subject with `POST /v1/admin/users` (or the invitation endpoint) and then creates the local
+account with that subject. The platform provider has no public sign-up flow; a token for a platform
+identity without a local Convenciones account is rejected by the API (no profile ⇒
+`403 capability_required`).
 
 ---
 
@@ -171,15 +174,12 @@ simply had no check.
 Layer 4 covers row scope: "can *this* user modify *this* agreement". In the MVP the only scoping is
 company-level for negotiators (reproducing the legacy soft tenancy, Phase 2 §7) **[A-37]**.
 
-**[A-32] How RLS is actually made effective.** Supabase RLS is enforced against the *database role and
-JWT claims of the connection*, so an API that connects as a privileged role would bypass every policy —
-RLS would be theatre. The design therefore has the API connect as a dedicated non-bypass role and, per
-request, run `SET LOCAL request.jwt.claims = '<validated claims>'` so that `auth.uid()` resolves inside
-policies. The cost is one `SET LOCAL` per request and a stricter connection setup; the benefit is that a
-missing capability check in application code is still stopped by the database. If you consider that
-complexity unwarranted for a single-tenant MVP, the alternative is to rely on layers 1–4 alone and treat
-RLS as future work — but then the constitution's RLS mandate is nominal, and that should be an explicit
-decision rather than an omission.
+**[A-32] How RLS is actually made effective.** PostgreSQL RLS is enforced against the *database role and
+request claims of the connection*, so an API that connects as a privileged role would bypass every
+policy — RLS would be theatre. The API connects as the non-bypass `convenciones_app` role, switches to
+`app_api` per request, and sets `request.jwt.claims` from the verified token, so
+`platform.current_user_id()` resolves inside policies. The cost is one role/claim setup per request; the
+benefit is that a missing capability check in application code is still stopped by the database.
 
 ### 3.4 The test that prevents regression
 
@@ -374,7 +374,7 @@ than the business value justifies.
 {
   "id": 88123,
   "occurredAt": "2026-02-11T14:03:22-04:00",
-  "actorId": "7f3c…",              // Supabase sub, or null for system
+  "actorId": "7f3c…",              // platform OIDC sub, or null for system
   "module": "agreements",
   "entityType": "AgreementClause",
   "entityId": "501",
@@ -398,10 +398,11 @@ agreement lifecycle). Revisit if AI extraction multiplies write volume.
 
 | Secret | Location |
 |---|---|
-| Postgres connection string | Aspire parameter locally; environment in deployment |
-| Supabase service key | **API only**, never in the SPA bundle, never in Git |
-| Supabase anon key | SPA (public by design), safe to ship |
-| JWT signing keys | never handled by us — JWKS fetched from Supabase and cached |
+| PostgreSQL connection parts/password | user-secrets locally; deployment secrets (`Database__*`), never committed |
+| Platform OIDC issuer/JWKS | public discovery document; no signing key is held by Convenciones |
+| Platform operator secret (`op1.*`) for user provisioning | API only, never in the SPA bundle or Git |
+| Platform service token (`v1.*`) for worker entitlements | worker only, never in the SPA bundle or Git |
+| Azure AI / Document Intelligence keys | API and worker only; never in the SPA bundle or Git |
 
 Rules: no secret in any `appsettings.*.json` committed; user-secrets locally; startup fails fast if a
 required secret is missing; a pre-commit/CI check greps for credential-shaped strings (the legacy system

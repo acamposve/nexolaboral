@@ -5,7 +5,8 @@ implements Phase 1 (`.github/workflows/convenciones-backup.yml`) ships **disable
 the repository variable `BACKUP_ENABLED` is `'true'`, and its real-run job re-checks the target host before
 reading anything.
 
-**C-1 update (2026-12-31):** `convenciones-backup.yml` now includes the documents volume in the same set via
+**C-1 update (2026-12-31):** `convenciones-backup.yml` now includes the
+`convenciones_documents_data` documents volume in the same set via
 `--storage-root`; the manifest records the commit, storage file count and per-file SHA-256, and `check`
 verifies `platform.document.checksum_sha256` against the restored bytes. The production job requires the
 runner to have the documents volume mounted at `BACKUP_STORAGE_ROOT` (default
@@ -15,10 +16,9 @@ Phase 1 scope statements below are kept as history; their storage omissions are 
 **Re-sequenced on 2026-11-29 (option 3): the policy does not change, the calendar does.** The daily schedule
 and Phases 2–5 start at **the first real contract with client data in production**, not before — there is no
 production to protect yet, and building the scheduler, the alerting and the key custody ahead of the data is
-work against nothing. Until that day the cover is Supabase's **native daily backups** (which need the project
-on the **Pro plan** — confirm in the dashboard before go-live, because Free has none — and which keep 7 days,
-are not downloadable and exclude Storage) plus a **monthly encrypted export** to the external bucket, by
-`workflow_dispatch` or by hand, with the Phase 1 pipeline that CI already proves.
+work against nothing. Until that day there is **no scheduled backup**: an operator can run the unified
+workflow by `workflow_dispatch` or run the same database + `convenciones_documents_data` pipeline by hand.
+Provider-native backups for `platform-postgres` are not assumed or verified.
 
 This page is the decision gate for
 [P1-007 §10](../operations/p1-007-backup-restore.md#10-open-decisions) and for the policy ratified on
@@ -36,7 +36,7 @@ managed PITR**.
 | **RPO: up to 24 hours** | One dump a day, no PITR. A failure at 02:00 loses up to a day of writes. This is the direct consequence of the ratified policy, and it must be visible wherever the backup is described. Revisited only if an SLA demands a shorter RPO — and PITR would still not cover Storage |
 | **RTO: 1 hour, as a target** | The measured local lifecycle is 35.74 s on a 221,549-row, 230 MiB set ([restore drill](../operations/restore-drill.md)). That is a baseline, not a production figure: the target stays unproven until a drill runs against the real destination |
 | **Never staging** | The job refuses any dataset that is not the explicitly configured production host, and refuses the staging project by name. Staging holds synthetic data and two public gazettes and is not backed up, ever |
-| **Trigger, not a date** | Phases 2–5 begin at the **first real contract with client data in production**. An interim monthly export plus Supabase's native daily cover the gap until then |
+| **Trigger, not a date** | Phases 2–5 begin at the **first real contract with client data in production**. Until then an operator can run the unified database + documents set on demand; there is no scheduled or provider-assumed cover |
 
 ## 2. Why a scheduled GitHub Actions workflow, and not a cron on the droplet
 
@@ -73,8 +73,8 @@ Convenciones.Backup create      # REPEATABLE READ snapshot, 46 tables, manifest 
 - **Encryption `age` with a public key.** The recipient lives in a repository variable; the **private identity
   is never in CI and never on the droplet**. Consequence to accept on purpose: neither GitHub nor the host can
   read historical backups — a restore needs the owner's identity. That is the property being bought.
-- **Destination: external S3-compatible bucket**, outside the application's provider. A bucket in the same
-  Supabase project shares a failure domain with the database it is supposed to survive.
+- **Destination: external S3-compatible bucket**, outside the application's provider. A bucket on the same
+  droplet/provider account shares a failure domain with the database it is supposed to survive.
 - **Retention by lifecycle rules, not by code**: `daily/` expires at 30 days, `monthly/` at 12 months. The job
   writes `daily/YYYY-MM-DD/backup-<timestamp>.tar.zst.age`, and on the first of the month also writes
   `monthly/YYYY-MM/`. Deleting objects is the bucket's job; the workflow never prunes.
@@ -87,8 +87,6 @@ Convenciones.Backup create      # REPEATABLE READ snapshot, 46 tables, manifest 
    the dump reads a single row:
    - the connection string must carry a host, and it must equal `BACKUP_EXPECTED_DB_HOST` exactly
      (case-insensitive);
-   - the staging project identifier (`ckvsbwbnhpvwdbpnyxgs`) is refused by name even if it were configured as
-     the expected host;
    - no host, no expected host, or any mismatch is a hard failure with a non-zero exit.
 
 Underneath both there is a third, permanent one: **staging has no `BACKUP_*` configuration at all**, so there is
@@ -124,10 +122,10 @@ schedule is the first real contract in production, and these are what that day r
 |---|---|---|
 | 1 | **External S3-compatible provider and monthly budget** (Backblaze B2, Cloudflare R2, S3…) | There is nowhere to upload. The database side costs cents at pilot volume (R2 $0.015/GB-month, B2 $6.95/TB-month, both with free egress); the expensive part would be full daily copies of Storage, which is why Phase 4 must be incremental |
 | 2 | **Custody of the `age` private identity** (which password manager, who else holds a copy, where the printed copy lives) | Without it the backups are unreadable; with it in CI the encryption protects nothing |
-| 3 | **Confirmation that the production database role can set `session_replication_role`** | The dump does not need it, the **restore** does. It has not been checked against Supabase, and Phase 3's restore drill and any real recovery depend on it |
+| 3 | **Confirmation that the production database role can set `session_replication_role`** | The dump does not need it, the **restore** does. It has not been checked against `platform-postgres`, and Phase 3's restore drill and any real recovery depend on it |
 | 4 | **Storage backup policy** (incremental vs full, and its budget) | The C-1 update includes the mounted volume in the unified set; the production schedule and incremental policy remain decisions |
 | 5 | **Whether the job also runs against staging with synthetic data** as a smoke test of itself, in a separate bucket with two-day retention | Recommended, but it is a new surface and therefore a decision |
-| 6 | **Confirm the Supabase plan is Pro before go-live** | The interim cover is Supabase's native daily backups, and **Free has none**. This one is not an engineering task but a dashboard check that must happen before real client data lands |
+| 6 | **Confirm backup/PITR capabilities and policy for `platform-postgres`** | Provider-native backups are not assumed; the workflow remains disabled until `BACKUP_ENABLED=true` and the owner has chosen the schedule |
 
 ## 8. Phases and effort
 
@@ -141,7 +139,7 @@ interim cover in the header applies and nothing below is built.
 | 3 | Weekly restore into a disposable container, with `check` | ~half a day |
 | 4 | Storage backup: included in the unified set via `--storage-root`; checksums against `platform.document.checksum_sha256` verified by `check` (C-1 update) | ~1 day, incremental policy still open |
 | 5 | Drill against the real destination and the first honest RTO figure | ~2 h, after decisions 1–3 |
-| — | **Interim until the trigger**: monthly encrypted export by `workflow_dispatch` or by hand, plus Supabase native daily (decision 6) | minutes per run, no new code |
+| — | **Interim until the trigger**: operator-run unified database + documents export by `workflow_dispatch` or by hand; no scheduled or provider-assumed cover | minutes per run, no new code |
 
 ## 9. Out of scope, explicitly
 
@@ -158,5 +156,5 @@ with the real job skipped because `BACKUP_ENABLED` is unset).
 
 The real schedule stays off until **the first real contract with client data in production**, and it does not
 turn on by itself on that day either: it turns on when decisions 1–3 above are taken and the interim cover is
-replaced. Until then the monthly export and Supabase's native daily backups (decision 6) are the answer, and
+replaced. Until then the unified database + `convenciones_documents_data` export can be run on demand, and
 this page is what stops anyone from claiming otherwise.

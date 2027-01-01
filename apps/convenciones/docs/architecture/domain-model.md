@@ -393,7 +393,7 @@ OCUPACIONAL) **[A-22]**.
 
 | Entity | Shape | Note |
 |---|---|---|
-| `UserAccount` | `Id` (mirrors Supabase `sub`), `Email`, `IsBlocked`, `ExpiresOn?`, `LastSeenAt?` | Credentials live in Supabase Auth, not here (DS-31) |
+| `UserAccount` | `Id` (mirrors the platform OIDC `sub`), `Email`, `IsBlocked`, `ExpiresOn?`, `LastSeenAt?` | Credentials live in the platform OIDC provider, not here (DS-31) |
 | `UserProfile` | `DisplayName`, `Phone?`, `CompanyId?` | Company link reproduces the legacy soft tenancy scope |
 | `Role` | `Id`, `Name`, `Description`, `IsSystem` | `IsSystem` protects the SuperAdmin role |
 | `Capability` | `Id`, `Key` (e.g. `agreement.publish`), `Description` | Replaces filename-keyed screens (DS-20) |
@@ -421,7 +421,7 @@ through `POST /news/categories` (no legacy category rows were migrated).
 | ID | Invariant | Where enforced |
 |---|---|---|
 | INV-U1 | The database contains exactly one account until the bootstrap has run, and the bootstrap runs at most once | `platform.bootstrap_first_admin` (exclusive lock + refusal) |
-| INV-U2 | An account's id is the subject of the tokens Supabase Auth issues for it, and no account carries a credential | `UserAccount.Create`, the schema (no password column) |
+| INV-U2 | An account's id is the subject of the tokens the platform OIDC provider issues for it, and no account carries a credential | `UserAccount.Create`, the schema (no password column) |
 | INV-U3 | An administrator cannot block, delete or de-admin their own account | `UpdateUserHandler`, `ReplaceUserRolesHandler`, `DeleteUserHandler` (409) |
 | INV-U4 | Every account change writes an audit row with the actor and the time | `IAuditTrail`, same transaction |
 

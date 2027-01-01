@@ -1,16 +1,18 @@
 # CI — what runs and how to reproduce it
 
-The gate is [`.github/workflows/ci.yml`](../../.github/workflows/ci.yml). It runs on every pull
-request and on every push to `main`, with read-only repository permissions.
+The CI gate is [`.github/workflows/convenciones-ci.yml`](../../.github/workflows/convenciones-ci.yml).
+It runs on every pull request and on every push to `main`, with read-only repository permissions.
+Platform changes use `.github/workflows/platform-ci.yml`.
 
 ## Jobs
 
 | Job | What it proves | Approximate runtime |
 |---|---|---|
-| **Build and test (.NET)** | The solution compiles with warnings as errors, and the unit + integration suites pass. The integration tests use Testcontainers, so they run against a real PostgreSQL 17, not a substitute | 3–5 min |
+| **Build and test (.NET)** | The solution compiles with warnings as errors, and the unit + integration suites pass. The integration tests use Testcontainers, so they run against a real PostgreSQL 17, not a substitute. Load and ops-probe self-checks also run | 3–5 min |
 | **Apply migrations to PostgreSQL 17** | Every `supabase/migrations/*.sql` applies in order to an empty database and the seed loads; the schema and RLS policies are then queried | 1–2 min |
 | **Typecheck, test and build (web)** | `tsc` is clean, the component suite passes, and the production build succeeds — including the bundle scan that fails if a service-role key, database URL or other server-only marker reaches the browser bundle | 2–3 min |
 | **Secret scan** | `tools/scan-secrets.ps1` finds no credential-shaped string in the tracked files | < 1 min |
+| **Deployment worker guard** | Compose pre-start checks reject a worker that is not explicitly disabled outside a scoped activation window | < 1 min |
 
 ## Reproduce locally
 
@@ -54,4 +56,8 @@ limitation is stated rather than glossed over (constitution Art. VII.3 and Art. 
 - **The web suite caps its worker pool at four and allows 20 seconds per test.** The heavier screens
   render the whole application; without the cap the run becomes a timing coin flip on a loaded
   machine. This is a stability setting, not a relaxation of any assertion.
-- **No deployment here.** Deployment is T18 and lives in its own workflow.
+- **No deployment here.** Deployment is manual and gated in
+  [`.github/workflows/convenciones-deploy.yml`](../../.github/workflows/convenciones-deploy.yml); the
+  platform is deployed separately by [`.github/workflows/platform-deploy.yml`](../../.github/workflows/platform-deploy.yml).
+  The unified backup workflow is
+  [`.github/workflows/convenciones-backup.yml`](../../.github/workflows/convenciones-backup.yml).

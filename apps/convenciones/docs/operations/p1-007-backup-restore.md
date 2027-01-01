@@ -1,8 +1,9 @@
 # P1-007 â€” Backup and restore
 
-**Status:** logical backup, isolated restore, consistency checks and object-storage recovery are implemented
-and tested against PostgreSQL 17. Scheduling, retention and RPO/RTO commitments remain operator/product
-decisions and are **not** set by this work.
+**Status:** logical backup, isolated restore, consistency checks and unified database + documents-volume
+recovery are implemented and tested against PostgreSQL 17. The production workflow
+`convenciones-backup.yml` includes the `convenciones_documents_data` volume; scheduling, retention and
+RPO/RTO commitments remain operator/product decisions and are **not** set by this work.
 
 ## 1. What this protects â€” and what it does not
 
@@ -18,7 +19,7 @@ decisions and are **not** set by this work.
 | Not protected by this tool | Why |
 |---|---|
 | Managed PITR / continuous WAL archiving | capability of the hosting provider, **not verified** by this work; do not assume it is enabled |
-| Supabase Storage bucket export | requires provider credentials; documented as an operator step, not tested here |
+| A future remote object-store export | not applicable to the current local volume; a remote store would require its own export tooling |
 | Secrets, configuration, DNS | outside the database; manage with the deployment platform |
 | Cross-region copies | infrastructure decision |
 
@@ -151,7 +152,8 @@ point-in-time recovery.
   documents, 5,000 agreements, 50,000 clauses, 221,549 rows and 10,000 storage objects, 229.9 MiB — ran
   `create` in 14.08 s, `verify` in 2.68 s, `restore` into a clean database in 16.77 s and `check` in
   1.98 s: 35.74 s of lifecycle time. It is a **local Docker Desktop baseline**, not a production RTO:
-  it shares one disk between set and target, applies no network hop and never touches Supabase. The full
+  it shares one disk between set and target, applies no network hop and never touches the staging
+  `platform-postgres` or document volume. The full
   record, caveats and limits are in [restore-drill.md](restore-drill.md).
 - Managed PITR, if the hosting plan supports it, must be **verified in the provider console** and tested
   with an actual restore before it is mentioned in any commitment.
@@ -166,8 +168,8 @@ synthetic dataset, and the production-target measurement is still open (§10).
 - `restore` requires `session_replication_role`, i.e. a superuser or a role with `REPLICATION`.
 - Reference-data tables are merged; rows deleted from a reference table after the backup are not
   resurrected, and runtime changes that collide on a unique key are skipped (reported in the checks).
-- Storage backup is a directory copy. Supabase Storage requires the provider's own export tooling; the
-  file layout and manifest format are compatible, but that path is not covered by the automated tests.
+- Storage backup is a directory copy of the mounted `convenciones_documents_data` volume. A future remote
+  object store would require its own export tooling; that path is not covered by the automated tests.
 - No scheduler, retention or off-site replication is included.
 
 ## 9. Test evidence
@@ -191,10 +193,11 @@ and re-sequenced the same day:
   demands a shorter RPO, and PITR would still not cover Storage.
 - **Trigger for automating it:** the **first real contract with client data in production**. The daily
   schedule and Phases 2–5 of [daily-backup-job.md](../proposals/daily-backup-job.md) start then, not before.
-- **Interim cover until that day:** Supabase's **native daily backups**, which need the project on the **Pro
-  plan** (confirm in the dashboard before go-live; Free has none) and which keep 7 days, are not downloadable
-  and exclude Storage objects; plus a **monthly encrypted export** to the external bucket, by
-  `workflow_dispatch` or by hand, with the Phase 1 pipeline that CI already proves.
+- **Interim cover until that day:** the unified workflow is implemented but disabled by default
+  (`BACKUP_ENABLED`), so there is no scheduled production backup today. An operator can run the same
+  unified database + `convenciones_documents_data` set by `workflow_dispatch` or by hand with the Phase 1
+  pipeline that CI already proves. Provider-native backups for `platform-postgres` are not assumed or
+  verified.
 
 Why native alone is not the answer, recorded once: 7 days on Pro against the 30 + 12 the policy asks for, no
 off-provider copy because the physical backups cannot be downloaded, deletion of the project deletes its
@@ -203,11 +206,11 @@ backups, and no plan backs up the Storage objects.
 Still open:
 
 - Off-site location and whether document storage backup is operator-run or automated **has not been decided**.
-- Whether managed PITR is available on the chosen plan and what it costs, if it is revisited.
+- Whether managed PITR is available for `platform-postgres` and what it costs, if it is revisited.
 - Measured RTO for the production data size, to be established by a drill. **Partly answered:** a local
   drill on 2026-11-22 measured the full lifecycle on a production-shaped set (35.74 s; see
   [restore-drill.md](restore-drill.md)), and the queue/worker first response that uses the restore path is
-  in [runbook.md](runbook.md). Still open: the RTO measured against Supabase itself, which slice A did not
-  and could not exercise.
+  in [runbook.md](runbook.md). Still open: the RTO measured against the current staging/production
+  `platform-postgres` target, which slice A did not and could not exercise.
 - The rotation schedule for the database, storage, SSH and Azure credentials is proposed in
   [runbook.md §7](runbook.md#7-credential-rotation-schedule) and awaits the owner.
