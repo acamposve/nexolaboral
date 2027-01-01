@@ -63,7 +63,8 @@ public sealed class ObservabilityTests
         var configured = new ConfigurationBuilder()
             .AddInMemoryCollection(new Dictionary<string, string?>
             {
-                ["ConnectionStrings:Platform"] = _fixture.AppConnectionString
+                ["ConnectionStrings:Avila"] = _fixture.AppConnectionString,
+                ["ConnectionStrings:Identity"] = _fixture.IdentityConnectionString
             })
             .Build();
 

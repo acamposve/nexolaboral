@@ -5,7 +5,7 @@ namespace Avila.Api.Identity;
 
 public sealed class SessionAuthenticationMiddleware
 {
-    public const string CookieName = "avila_session";
+    public const string CookieName = AvilaSessionCookie.Name;
     private readonly RequestDelegate _next;
 
     public SessionAuthenticationMiddleware(RequestDelegate next)

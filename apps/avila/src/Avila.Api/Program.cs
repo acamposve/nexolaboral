@@ -2,6 +2,7 @@ using Avila.Api.Accounting;
 using Avila.Api.Administration;
 using Avila.Api.Audit;
 using Avila.Api.Billing;
+using Avila.Api.Configuration;
 using Avila.Api.Exporting;
 using Avila.Api.Identity;
 using Avila.Api.Inventory;
@@ -23,14 +24,19 @@ using Avila.Modules.Purchasing.Contracts;
 using Avila.Modules.Sales;
 using Avila.Modules.Sales.Contracts;
 using Avila.Platform.Authorization;
+using Avila.Platform.Entitlements;
 using Avila.Platform.Exporting;
 using Avila.Platform.Tenancy;
 using Microsoft.AspNetCore.Diagnostics.HealthChecks;
+using Microsoft.AspNetCore.HttpOverrides;
 using OpenTelemetry.Metrics;
 using OpenTelemetry.Resources;
 using OpenTelemetry.Trace;
 
 var builder = WebApplication.CreateBuilder(args);
+
+builder.Services.Configure<ForwardedHeadersOptions>(options =>
+    ForwardedHeadersConfiguration.Configure(options, builder.Configuration));
 
 builder.Services.AddAvilaTenancy();
 builder.Services.AddAvilaIdentity();
@@ -88,6 +94,14 @@ builder.Services.AddHealthChecks()
 
 var app = builder.Build();
 
+string pathBase = WebPathBase.Normalize(app.Configuration[WebPathBase.ConfigurationKey]);
+PlatformEntitlementsOptions entitlements = app.Services.GetRequiredService<PlatformEntitlementsOptions>();
+string? entitlementsError = PlatformEntitlementsPolicy.Validate(entitlements);
+if (entitlementsError is not null)
+{
+    throw new InvalidOperationException(entitlementsError);
+}
+
 app.UseMiddleware<RequestObservabilityMiddleware>();
 app.UseExceptionHandler(errorApp => errorApp.Run(async context =>
 {
@@ -101,6 +115,14 @@ app.UseExceptionHandler(errorApp => errorApp.Run(async context =>
         traceId = context.TraceIdentifier
     });
 }));
+
+// The shared platform edge terminates TLS and forwards the client address. Only the loopback probe
+// and explicitly configured proxies/networks are trusted; X-Forwarded-Host is never trusted.
+app.UseForwardedHeaders();
+if (pathBase.Length > 0)
+{
+    app.UsePathBase(pathBase);
+}
 
 // Rate-limit authentication endpoints before they reach identity logic.
 app.UseWhen(

@@ -1,4 +1,8 @@
+using Avila.Api.Configuration;
 using Avila.Platform.Identity;
+
+using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.DependencyInjection;
 
 namespace Avila.Api.Identity;
 
@@ -276,21 +280,17 @@ public static class IdentityEndpoints
             : context.Request.Cookies[SessionAuthenticationMiddleware.CookieName];
     }
 
-    private static void SetSessionCookie(
+    internal static void SetSessionCookie(
         HttpContext context,
         string token,
         DateTimeOffset? expiresAt)
     {
-        context.Response.Cookies.Append(
-            SessionAuthenticationMiddleware.CookieName,
+        var configuration = context.RequestServices.GetRequiredService<IConfiguration>();
+        string pathBase = WebPathBase.Normalize(configuration[WebPathBase.ConfigurationKey]);
+        AvilaSessionCookie.Append(
+            context,
             token,
-            new CookieOptions
-            {
-                HttpOnly = true,
-                Secure = true,
-                SameSite = SameSiteMode.Strict,
-                Expires = expiresAt,
-                Path = "/api"
-            });
+            expiresAt,
+            WebPathBase.SessionCookiePath(pathBase));
     }
 }
