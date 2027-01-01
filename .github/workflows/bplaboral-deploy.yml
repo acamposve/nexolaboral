@@ -37,6 +37,13 @@ jobs:
     steps:
       - uses: actions/checkout@v5
 
+      - name: Log in to GHCR
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
       - name: Build and push the BPlaboral image
         env:
           NUGET_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -68,6 +75,7 @@ jobs:
           printf 'BPLABORAL_IMAGE=%s\n' "$image" >> "$GITHUB_ENV"
 
       - name: Configure SSH
+        id: configure_ssh
         run: |
           set -euo pipefail
           mkdir -p ~/.ssh
@@ -219,7 +227,7 @@ jobs:
           echo "public BPlaboral route, SPA, readiness, platform and Convenciones OK"
 
       - name: Roll back on failure
-        if: failure()
+        if: failure() && steps.configure_ssh.outcome == 'success'
         run: |
           ssh "${{ vars.SSH_USER }}@${{ vars.SSH_HOST }}" 'bash -s' <<'REMOTE'
           set -euo pipefail
