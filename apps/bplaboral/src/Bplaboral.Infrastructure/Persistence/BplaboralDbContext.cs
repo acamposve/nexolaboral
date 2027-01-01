@@ -237,6 +237,7 @@ public sealed class BplaboralDbContext : DbContext
         user.Property<uint>("xmin").IsRowVersion();
         user.Property(entity => entity.Email).HasMaxLength(320).IsRequired();
         user.Property(entity => entity.NormalizedEmail).HasMaxLength(320).IsRequired();
+        user.Property(entity => entity.PlatformSubject).HasMaxLength(AppUser.MaxPlatformSubjectLength);
         user.Property(entity => entity.PasswordHash).HasMaxLength(500).IsRequired();
         user.Property(entity => entity.Role).HasConversion<int>();
         user.Property(entity => entity.Status).HasConversion<int>();
@@ -247,6 +248,9 @@ public sealed class BplaboralDbContext : DbContext
         user.Property(entity => entity.LastLoginAtUtc).HasColumnType("timestamptz");
         user.Property(entity => entity.SecurityStamp).HasDefaultValue(1);
         user.HasIndex(entity => entity.NormalizedEmail).IsUnique();
+        user.HasIndex(entity => entity.PlatformSubject)
+            .IsUnique()
+            .HasFilter("\"PlatformSubject\" IS NOT NULL");
         user.HasAlternateKey(entity => new { entity.TenantId, entity.Id });
         user.HasIndex(entity => new { entity.TenantId, entity.Status });
         user.HasOne<Tenant>()

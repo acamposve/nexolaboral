@@ -6,6 +6,8 @@ import Typography from "@mui/material/Typography";
 import { Link as RouterLink, useNavigate } from "react-router";
 
 import { ApiError, signIn } from "../api/session";
+import { createOidcClient, readOidcConfig } from "../auth/oidc";
+import type { OidcConfig } from "../auth/oidc";
 import { AuthScreen } from "../components/AuthScreen";
 import { Banner } from "../components/Status";
 import { PasswordField, TextField } from "../components/forms/Fields";
@@ -18,6 +20,14 @@ export function SignInPage() {
   const [submitting, setSubmitting] = useState(false);
   const navigate = useNavigate();
   const { session, refresh } = useSession();
+  let oidcConfig: OidcConfig | null = null;
+  let oidcConfigurationError: string | null = null;
+  try {
+    oidcConfig = readOidcConfig();
+  } catch (cause) {
+    oidcConfigurationError =
+      cause instanceof Error ? cause.message : "La configuración OIDC está incompleta.";
+  }
 
   useEffect(() => {
     if (session) navigate("/panel", { replace: true });
@@ -38,6 +48,26 @@ export function SignInPage() {
     }
   }
 
+  async function handleOidcSignIn() {
+    setError(null);
+    if (oidcConfig === null) {
+      setError("El inicio de sesión con la plataforma no está configurado.");
+      return;
+    }
+
+    setSubmitting(true);
+    try {
+      await createOidcClient(oidcConfig).signIn();
+    } catch (cause) {
+      setError(
+        cause instanceof Error
+          ? cause.message
+          : "No se pudo iniciar el inicio de sesión con la plataforma.",
+      );
+      setSubmitting(false);
+    }
+  }
+
   return (
     <AuthScreen
       titleId="sesion-titulo"
@@ -54,6 +84,24 @@ export function SignInPage() {
         Acceso
       </Typography>
       {error ? <Banner tone="error">{error}</Banner> : null}
+      {oidcConfigurationError ? <Banner tone="error">{oidcConfigurationError}</Banner> : null}
+      {oidcConfig ? (
+        <>
+          <Button
+            type="button"
+            variant="contained"
+            fullWidth
+            disabled={submitting}
+            onClick={() => void handleOidcSignIn()}
+            sx={{ mb: 2 }}
+          >
+            {submitting ? "Conectando…" : "Ingresar con NexoLaboral"}
+          </Button>
+          <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>
+            O use una cuenta local de contingencia.
+          </Typography>
+        </>
+      ) : null}
       <form onSubmit={handleSubmit} noValidate>
         <TextField
           id="email"

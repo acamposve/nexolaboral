@@ -17,7 +17,11 @@ public static class UserClaimsFactory
 
     public const string SecurityStampClaim = "security_stamp";
 
-    public static ClaimsPrincipal Create(AppUser user, Tenant tenant, DateTimeOffset now)
+    public static ClaimsPrincipal Create(
+        AppUser user,
+        Tenant tenant,
+        DateTimeOffset now,
+        string authenticationType = "BplaboralCookie")
     {
         ArgumentNullException.ThrowIfNull(user);
         ArgumentNullException.ThrowIfNull(tenant);
@@ -63,6 +67,6 @@ public static class UserClaimsFactory
             claims.Add(new Claim(TenantClaimTypes.Permission, AuthorizationPolicies.CompaniesUpdate));
         }
 
-        return new ClaimsPrincipal(new ClaimsIdentity(claims, "BplaboralCookie"));
+        return new ClaimsPrincipal(new ClaimsIdentity(claims, authenticationType));
     }
 }

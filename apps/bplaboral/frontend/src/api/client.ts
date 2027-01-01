@@ -16,8 +16,30 @@ export function getCsrfToken(): string {
   return csrfToken;
 }
 
+/**
+ * Resolves the API base from a build-time setting. A relative value such as `/bplaboral` joins
+ * the current origin; an empty value preserves the historical same-origin root. The generated
+ * paths already contain `/api/v1`, so callers must not append another `/api`.
+ */
+export function resolveApiBaseUrl(value: string | undefined, origin: string): string {
+  const configured = value?.trim();
+  if (!configured) {
+    return origin;
+  }
+
+  if (/^https?:\/\//i.test(configured)) {
+    return configured.replace(/\/+$/, "");
+  }
+
+  const path = configured.startsWith("/") ? configured : `/${configured}`;
+  return `${origin}${path}`.replace(/\/+$/, "");
+}
+
 export const api = createFetch<paths>({
-  baseUrl: typeof window === "undefined" ? "" : window.location.origin,
+  baseUrl: resolveApiBaseUrl(
+    import.meta.env.VITE_API_BASE_URL,
+    typeof window === "undefined" ? "" : window.location.origin,
+  ),
 });
 
 api.use({

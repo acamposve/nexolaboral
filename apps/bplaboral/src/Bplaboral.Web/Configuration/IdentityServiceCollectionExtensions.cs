@@ -38,6 +38,7 @@ public static class IdentityServiceCollectionExtensions
         services.AddScoped<ILegacyCredentialPolicy, ResetOnlyLegacyCredentialPolicy>();
         services.AddScoped<ITenantIdGenerator, PostgresTenantIdGenerator>();
         services.AddScoped<IUserAuthenticationService, AuthenticationService>();
+        services.AddScoped<IPlatformIdentityService, PlatformIdentityService>();
         services.AddScoped<IRegistrationService, RegistrationService>();
         services.AddScoped<IAccountProfileService, AccountProfileService>();
         services.AddScoped<ICompanyOnboardingService, CompanyOnboardingService>();
@@ -72,7 +73,7 @@ public static class IdentityServiceCollectionExtensions
 
     /// <summary>
     /// T1-13 content services: glossary, links of interest and hardened document storage.
-    /// Document storage is registered only when an absolute <c>Storage:DocumentsRoot</c> is
+    /// Document storage is registered only when an absolute <c>Storage:Documents:Root</c> is
     /// configured; otherwise the document endpoints fail closed (503) instead of writing files
     /// to an unintended location. A configured but relative root fails the host at startup.
     /// </summary>

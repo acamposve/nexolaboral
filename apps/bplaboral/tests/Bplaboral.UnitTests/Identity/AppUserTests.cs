@@ -56,4 +56,26 @@ public sealed class AppUserTests
         Assert.Null(user.LockoutEndUtc);
         Assert.Equal(SignInBlockReason.None, user.GetSignInBlockReason(Now.AddMinutes(16)));
     }
+
+    [Fact]
+    public void Platform_subject_links_once_and_rejects_a_different_subject()
+    {
+        AppUser user = AppUser.CreateTrial(10, "user@example.invalid", "user@example.invalid", "hash", Now);
+
+        user.LinkPlatformSubject("11111111-1111-1111-1111-111111111111", Now);
+
+        Assert.Equal("11111111-1111-1111-1111-111111111111", user.PlatformSubject);
+        Assert.Throws<InvalidOperationException>(() =>
+            user.LinkPlatformSubject("22222222-2222-2222-2222-222222222222", Now));
+    }
+
+    [Fact]
+    public void Platform_subject_rejects_blank_or_overlong_values()
+    {
+        AppUser user = AppUser.CreateTrial(10, "user@example.invalid", "user@example.invalid", "hash", Now);
+
+        Assert.Throws<ArgumentException>(() => user.LinkPlatformSubject(" ", Now));
+        Assert.Throws<ArgumentException>(() =>
+            user.LinkPlatformSubject(new string('x', AppUser.MaxPlatformSubjectLength + 1), Now));
+    }
 }

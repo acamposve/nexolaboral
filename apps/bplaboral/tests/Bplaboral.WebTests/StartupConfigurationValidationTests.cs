@@ -1,10 +1,13 @@
 using System.Net;
 
+using Bplaboral.Infrastructure.Content;
 using Bplaboral.Web.Configuration;
+using Bplaboral.Web.Security;
 
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 
 namespace Bplaboral.WebTests;
@@ -45,6 +48,102 @@ public sealed class StartupConfigurationValidationTests
 
         Assert.Contains(
             RuntimeConfigurationValidationExtensions.DataProtectionKeyRingUnavailable,
+            failure.ToString(),
+            StringComparison.Ordinal);
+        AssertSafeFailure(failure);
+    }
+
+    [Fact]
+    public async Task Staging_WithoutTelemetryOrAuditSink_Starts()
+    {
+        using WebApplicationFactory<Program> factory = CreateFactory(
+            CompleteStagingConfiguration(),
+            "Staging");
+        using HttpClient client = factory.CreateClient();
+
+        HttpResponseMessage response = await client.GetAsync("/alive");
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+    }
+
+    [Fact]
+    public void Staging_TelemetryRequiredWithoutEndpoint_FailsStartup()
+    {
+        Dictionary<string, string?> values = CompleteStagingConfiguration();
+        values["Telemetry:Required"] = "true";
+
+        Exception failure = CaptureStartupFailure(values, "Staging");
+
+        Assert.Contains(RuntimeConfigurationValidationExtensions.TelemetryMissing, failure.ToString(), StringComparison.Ordinal);
+        AssertSafeFailure(failure);
+    }
+
+    [Fact]
+    public void Staging_AuditRequiredWithoutSink_FailsStartup()
+    {
+        Dictionary<string, string?> values = CompleteStagingConfiguration();
+        values["Audit:Required"] = "true";
+
+        Exception failure = CaptureStartupFailure(values, "Staging");
+
+        Assert.Contains(RuntimeConfigurationValidationExtensions.AuditSinkMissing, failure.ToString(), StringComparison.Ordinal);
+        AssertSafeFailure(failure);
+    }
+
+    [Fact]
+    public void Staging_InvalidTelemetryEndpoint_FailsStartup()
+    {
+        Dictionary<string, string?> values = CompleteStagingConfiguration();
+        values["Telemetry:OtlpEndpoint"] = "not-a-url";
+
+        Exception failure = CaptureStartupFailure(values, "Staging");
+
+        Assert.Contains(
+            RuntimeConfigurationValidationExtensions.TelemetryEndpointInvalid,
+            failure.ToString(),
+            StringComparison.Ordinal);
+        AssertSafeFailure(failure);
+    }
+
+    [Fact]
+    public void Staging_DocumentStorage_IsRegisteredFromTheValidatedKey()
+    {
+        IConfiguration configuration = new ConfigurationBuilder()
+            .AddInMemoryCollection(CompleteStagingConfiguration())
+            .Build();
+        var services = new ServiceCollection();
+        services.AddLogging();
+        services.AddBplaboralPersistence(configuration);
+        services.AddBplaboralIdentity(configuration);
+        using ServiceProvider provider = services.BuildServiceProvider();
+
+        Assert.NotNull(provider.GetService<IDocumentFileStore>());
+    }
+
+    [Fact]
+    public void Staging_LegacyStorageKey_DoesNotSatisfyValidation()
+    {
+        Dictionary<string, string?> values = CompleteStagingConfiguration();
+        string documents = values["Storage:Documents:Root"]!;
+        values.Remove("Storage:Documents:Root");
+        values["Storage:DocumentsRoot"] = documents;
+
+        Exception failure = CaptureStartupFailure(values, "Staging");
+
+        Assert.Contains(RuntimeConfigurationValidationExtensions.StorageRootMissing, failure.ToString(), StringComparison.Ordinal);
+        AssertSafeFailure(failure);
+    }
+
+    [Fact]
+    public void OidcEnabledWithoutProviderSettings_FailsStartup()
+    {
+        Dictionary<string, string?> values = CompleteStagingConfiguration();
+        values["Platform:Oidc:Enabled"] = "true";
+
+        Exception failure = CaptureStartupFailure(values, "Staging");
+
+        Assert.Contains(
+            PlatformOidcDefaults.IncompleteConfiguration,
             failure.ToString(),
             StringComparison.Ordinal);
         AssertSafeFailure(failure);
@@ -96,20 +195,27 @@ public sealed class StartupConfigurationValidationTests
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
     }
 
-    private static WebApplicationFactory<Program> CreateProductionFactory(Dictionary<string, string?> values)
+    private static WebApplicationFactory<Program> CreateFactory(
+        Dictionary<string, string?> values,
+        string environment)
     {
         return new WebApplicationFactory<Program>()
             .WithWebHostBuilder(builder =>
             {
-                builder.UseEnvironment("Production");
+                builder.UseEnvironment(environment);
                 builder.ConfigureAppConfiguration((_, configuration) =>
                     configuration.AddInMemoryCollection(values));
             });
     }
 
-    private static Exception CaptureStartupFailure(Dictionary<string, string?> values)
+    private static WebApplicationFactory<Program> CreateProductionFactory(Dictionary<string, string?> values)
+        => CreateFactory(values, "Production");
+
+    private static Exception CaptureStartupFailure(
+        Dictionary<string, string?> values,
+        string environment = "Production")
     {
-        using WebApplicationFactory<Program> factory = CreateProductionFactory(values);
+        using WebApplicationFactory<Program> factory = CreateFactory(values, environment);
         Exception? failure = Record.Exception(() => factory.CreateClient());
         Assert.NotNull(failure);
         return failure;
@@ -146,4 +252,13 @@ public sealed class StartupConfigurationValidationTests
             ["Security:RequireHttps"] = "true"
         };
     }
+
+    private static Dictionary<string, string?> CompleteStagingConfiguration()
+    {
+        Dictionary<string, string?> values = CompleteProductionConfiguration();
+        values.Remove("Audit:Sink");
+        values.Remove("Telemetry:OtlpEndpoint");
+        return values;
+    }
+
 }

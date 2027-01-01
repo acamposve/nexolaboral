@@ -75,6 +75,7 @@ const routeLabels: Record<string, string> = {
   "/": "Panel",
   "/panel": "Panel",
   "/sesion": "Iniciar sesión",
+  "/auth/callback": "Completando inicio de sesión",
   "/registro": "Crear cuenta de prueba",
   "/tenant": "Contexto de empresa",
   "/estructura": "Estructura organizacional",

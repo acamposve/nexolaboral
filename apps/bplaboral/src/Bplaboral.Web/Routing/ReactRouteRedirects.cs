@@ -1,3 +1,5 @@
+using Bplaboral.Web.Configuration;
+
 using Microsoft.AspNetCore.Http;
 
 namespace Bplaboral.Web.Routing;
@@ -219,7 +221,7 @@ public sealed class ReactRouteRedirectMiddleware
         }
 
         context.Response.StatusCode = StatusCodes.Status301MovedPermanently;
-        context.Response.Headers.Location = reactPath;
+        context.Response.Headers.Location = WebPathBase.PublicPath(context, reactPath);
     }
 }
 
