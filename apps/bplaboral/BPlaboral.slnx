@@ -4,6 +4,7 @@
     <Project Path="src/Bplaboral.Application/Bplaboral.Application.csproj" />
     <Project Path="src/Bplaboral.Domain/Bplaboral.Domain.csproj" />
     <Project Path="src/Bplaboral.Infrastructure/Bplaboral.Infrastructure.csproj" />
+    <Project Path="src/Bplaboral.Migrator/Bplaboral.Migrator.csproj" />
     <Project Path="src/Bplaboral.ServiceDefaults/Bplaboral.ServiceDefaults.csproj" />
     <Project Path="src/Bplaboral.Web/Bplaboral.Web.csproj" />
   </Folder>

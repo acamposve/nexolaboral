@@ -1,0 +1,15 @@
+.git
+.gitignore
+.env
+.env.*
+**/bin
+**/obj
+**/node_modules
+frontend/dist
+frontend/coverage
+src/Bplaboral.Web/wwwroot/app
+tests
+docs
+scripts
+constitution.md
+*.log
