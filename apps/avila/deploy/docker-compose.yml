@@ -1,0 +1,51 @@
+name: avila
+
+# Single API image, no published ports. The shared platform edge terminates TLS and reaches
+# `avila-api:8080` over the external `nexolaboral-stage_platform-edge` network. The API reaches
+# `platform-postgres` over the external `nexolaboral-stage_platform-internal` network.
+
+services:
+  avila-api:
+    image: ${AVILA_IMAGE:?AVILA_IMAGE is required}
+    env_file: [.env]
+    restart: unless-stopped
+    expose:
+      - "8080"
+    read_only: true
+    tmpfs:
+      - /tmp
+    security_opt:
+      - no-new-privileges:true
+    healthcheck:
+      test: ["CMD-SHELL", "bash -c 'exec 3<>/dev/tcp/127.0.0.1/8080'"]
+      interval: 10s
+      timeout: 3s
+      retries: 10
+      start_period: 15s
+    networks:
+      - platform-internal
+      - platform-edge
+
+  # One-shot EF migration job. It applies the 43 migrations in dependency order and then applies
+  # the explicit role grants. It is never started by `up`.
+  migrator:
+    image: ${AVILA_IMAGE:?AVILA_IMAGE is required}
+    entrypoint: ["dotnet", "Avila.Migrator.dll"]
+    env_file: [.migrator.env]
+    profiles: ["tools"]
+    restart: "no"
+    read_only: true
+    tmpfs:
+      - /tmp
+    security_opt:
+      - no-new-privileges:true
+    networks:
+      - platform-internal
+
+networks:
+  platform-internal:
+    external: true
+    name: nexolaboral-stage_platform-internal
+  platform-edge:
+    external: true
+    name: nexolaboral-stage_platform-edge
