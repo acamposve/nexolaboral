@@ -5,6 +5,7 @@ using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.HttpOverrides;
 using Microsoft.AspNetCore.Mvc.Testing;
+using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
@@ -69,5 +70,48 @@ public sealed class ForwardedHeadersMiddlewareTests
     {
         return new WebApplicationFactory<Program>()
             .WithWebHostBuilder(builder => builder.UseEnvironment("Development"));
+    }
+
+    [Fact]
+    public void Forwarded_headers_accept_configured_proxies_and_networks()
+    {
+        using WebApplicationFactory<Program> factory = CreateFactory(new Dictionary<string, string?>
+        {
+            ["Web:KnownProxies"] = "203.0.113.10, 2001:db8::10",
+            ["Web:KnownNetworks"] = "198.51.100.0/24",
+        });
+        ForwardedHeadersOptions options = factory.Services
+            .GetRequiredService<IOptions<ForwardedHeadersOptions>>()
+            .Value;
+
+        Assert.Contains(IPAddress.Parse("203.0.113.10"), options.KnownProxies);
+        Assert.Contains(IPAddress.Parse("2001:db8::10"), options.KnownProxies);
+        Assert.Contains(IPAddress.Loopback, options.KnownProxies);
+        Assert.Contains(options.KnownIPNetworks, network => network.ToString() == "198.51.100.0/24");
+    }
+
+    [Fact]
+    public void Invalid_forwarded_proxy_configuration_fails_startup()
+    {
+        using WebApplicationFactory<Program> factory = CreateFactory(new Dictionary<string, string?>
+        {
+            ["Web:KnownProxies"] = "not-an-ip",
+        });
+
+        Exception? failure = Record.Exception(() => factory.CreateClient());
+
+        Assert.NotNull(failure);
+        Assert.Contains("CONFIG_FORWARDED_HEADERS_INVALID", failure.ToString(), StringComparison.Ordinal);
+    }
+
+    private static WebApplicationFactory<Program> CreateFactory(Dictionary<string, string?> values)
+    {
+        return new WebApplicationFactory<Program>()
+            .WithWebHostBuilder(builder =>
+            {
+                builder.UseEnvironment("Development");
+                builder.ConfigureAppConfiguration((_, configuration) =>
+                    configuration.AddInMemoryCollection(values));
+            });
     }
 }

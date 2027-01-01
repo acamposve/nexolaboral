@@ -1,3 +1,5 @@
+using Bplaboral.Web.Configuration;
+
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authentication.Cookies;
 using Microsoft.AspNetCore.Http;
@@ -62,7 +64,7 @@ public sealed class LegacyRouteMiddleware
         }
 
         context.Response.StatusCode = statusCode;
-        context.Response.Headers.Location = location;
+        context.Response.Headers.Location = WebPathBase.PublicPath(context, location ?? string.Empty);
     }
 }
 

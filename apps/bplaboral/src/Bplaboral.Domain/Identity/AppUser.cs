@@ -36,6 +36,8 @@ public enum SignInBlockReason
 /// </summary>
 public sealed class AppUser
 {
+    public const int MaxPlatformSubjectLength = 100;
+
     public const int DefaultLockoutThreshold = 5;
     public static readonly TimeSpan DefaultLockoutDuration = TimeSpan.FromMinutes(15);
     public const int TrialDays = 30;
@@ -76,6 +78,12 @@ public sealed class AppUser
     public string Email { get; private set; } = string.Empty;
 
     public string NormalizedEmail { get; private set; } = string.Empty;
+
+    /// <summary>
+    /// Platform OIDC subject (the <c>sub</c> claim). Null for local-only accounts; once linked, the
+    /// value is the stable identity used by the API JWT handler instead of e-mail.
+    /// </summary>
+    public string? PlatformSubject { get; private set; }
 
     public string PasswordHash { get; private set; } = string.Empty;
 
@@ -221,6 +229,28 @@ public sealed class AppUser
         this.FailedLoginCount = 0;
         this.LockoutEndUtc = null;
         this.LastLoginAtUtc = now;
+        this.UpdatedAt = now;
+    }
+
+    /// <summary>
+    /// Links this local account to a platform OIDC subject. A second, different subject is refused
+    /// so one local account cannot be claimed by two identities.
+    /// </summary>
+    public void LinkPlatformSubject(string subject, DateTimeOffset now)
+    {
+        if (string.IsNullOrWhiteSpace(subject) || subject.Trim().Length > MaxPlatformSubjectLength)
+        {
+            throw new ArgumentException("A platform subject is required.", nameof(subject));
+        }
+
+        string trimmed = subject.Trim();
+        if (this.PlatformSubject is not null
+            && !string.Equals(this.PlatformSubject, trimmed, StringComparison.Ordinal))
+        {
+            throw new InvalidOperationException("The account is already linked to another platform subject.");
+        }
+
+        this.PlatformSubject = trimmed;
         this.UpdatedAt = now;
     }
 

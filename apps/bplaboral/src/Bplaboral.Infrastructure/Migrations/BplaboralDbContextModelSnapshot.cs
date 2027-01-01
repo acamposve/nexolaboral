@@ -1319,6 +1319,10 @@ namespace Bplaboral.Infrastructure.Migrations
                         .HasMaxLength(500)
                         .HasColumnType("character varying(500)");
 
+                    b.Property<string>("PlatformSubject")
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)");
+
                     b.Property<bool>("RequiresPasswordReset")
                         .HasColumnType("boolean");
 
@@ -1352,6 +1356,10 @@ namespace Bplaboral.Infrastructure.Migrations
 
                     b.HasIndex("NormalizedEmail")
                         .IsUnique();
+
+                    b.HasIndex("PlatformSubject")
+                        .IsUnique()
+                        .HasFilter("\"PlatformSubject\" IS NOT NULL");
 
                     b.HasIndex("TenantId", "Status");
 

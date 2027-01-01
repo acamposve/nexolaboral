@@ -72,6 +72,22 @@ export async function signIn(email: string, password: string): Promise<ApiSessio
 }
 
 /**
+ * Exchanges a platform OIDC access token for the same local cookie session the rest of the API
+ * uses. The token is sent only for this request; it is never persisted in browser storage.
+ */
+export async function exchangeOidcSession(accessToken: string): Promise<ApiSession> {
+  await fetchCsrf();
+  const { data, response } = await api.POST("/api/v1/auth/oidc/session", {
+    headers: { Authorization: `Bearer ${accessToken}` },
+  });
+  if (!response.ok || !data) {
+    throw new ApiError(response.status, messageFor(response.status));
+  }
+  setCsrfToken(data.csrfToken);
+  return data;
+}
+
+/**
  * Trial self-registration. It answers the same session shape as sign-in, so the SPA treats it as
  * one flow: the CSRF token is fetched first (the command is anonymous but antiforgery-protected),
  * the issued token replaces the in-memory one, and the caller refreshes the context.

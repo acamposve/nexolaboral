@@ -22,6 +22,7 @@ public static class RuntimeConfigurationValidationExtensions
     public const string StorageRootNotAbsolute = "CONFIG_STORAGE_ROOT_NOT_ABSOLUTE";
     public const string AuditSinkMissing = "CONFIG_AUDIT_SINK_MISSING";
     public const string TelemetryMissing = "CONFIG_TELEMETRY_ENDPOINT_MISSING";
+    public const string TelemetryEndpointInvalid = "CONFIG_TELEMETRY_ENDPOINT_INVALID";
     public const string HttpsRequired = "CONFIG_HTTPS_REQUIRED";
     public const string CookieSecurePolicyRequired = "CONFIG_COOKIE_SECURE_REQUIRED";
     public const string FeatureFlagEnabled = "CONFIG_FEATURE_FLAG_ENABLED";
@@ -37,6 +38,10 @@ public static class RuntimeConfigurationValidationExtensions
 
         bool isDeployed = !environment.IsDevelopment()
             && !string.Equals(environment.EnvironmentName, "CI", StringComparison.OrdinalIgnoreCase);
+        bool isProduction = string.Equals(
+            environment.EnvironmentName,
+            Environments.Production,
+            StringComparison.OrdinalIgnoreCase);
 
         services.AddOptions<RuntimeConfigurationOptions>()
             .Configure(options =>
@@ -47,6 +52,11 @@ public static class RuntimeConfigurationValidationExtensions
                 options.AuditSink = configuration["Audit:Sink"];
                 options.TelemetryOtlpEndpoint = configuration["Telemetry:OtlpEndpoint"]
                     ?? configuration["OTEL_EXPORTER_OTLP_ENDPOINT"];
+                // The staging stack does not run an OpenTelemetry collector or an external audit
+                // sink yet. They are optional there unless explicitly required; Production keeps
+                // the original fail-closed default.
+                options.TelemetryRequired = configuration.GetValue("Telemetry:Required", isProduction);
+                options.AuditRequired = configuration.GetValue("Audit:Required", isProduction);
                 options.CookieSecurePolicy = configuration["Authentication:Cookie:SecurePolicy"];
                 options.RequireHttps = configuration.GetValue("Security:RequireHttps", isDeployed);
                 options.EnabledFeatureFlags = configuration.GetSection("Features")
@@ -89,11 +99,18 @@ public static class RuntimeConfigurationValidationExtensions
                     || Path.IsPathRooted(options.StorageDocumentsRoot),
                 StorageRootNotAbsolute)
             .Validate(
-                options => !isDeployed || !string.IsNullOrWhiteSpace(options.AuditSink),
+                options => !isDeployed || !options.AuditRequired || !string.IsNullOrWhiteSpace(options.AuditSink),
                 AuditSinkMissing)
             .Validate(
-                options => !isDeployed || !string.IsNullOrWhiteSpace(options.TelemetryOtlpEndpoint),
+                options => !isDeployed
+                    || !options.TelemetryRequired
+                    || !string.IsNullOrWhiteSpace(options.TelemetryOtlpEndpoint),
                 TelemetryMissing)
+            .Validate(
+                options => !isDeployed
+                    || string.IsNullOrWhiteSpace(options.TelemetryOtlpEndpoint)
+                    || IsHttpEndpoint(options.TelemetryOtlpEndpoint),
+                TelemetryEndpointInvalid)
             .Validate(
                 options => !isDeployed || options.RequireHttps,
                 HttpsRequired)
@@ -107,6 +124,12 @@ public static class RuntimeConfigurationValidationExtensions
             .ValidateOnStart();
 
         return services;
+    }
+
+    private static bool IsHttpEndpoint(string value)
+    {
+        return Uri.TryCreate(value, UriKind.Absolute, out Uri? uri)
+            && (uri.Scheme == Uri.UriSchemeHttp || uri.Scheme == Uri.UriSchemeHttps);
     }
 
     private static bool IsDirectoryWritable(string directoryPath)

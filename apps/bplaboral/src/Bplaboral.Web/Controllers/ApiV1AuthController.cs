@@ -157,6 +157,35 @@ public sealed class ApiV1AuthController : ControllerBase
         return this.Ok(new ApiSignOutView(this.antiforgery.GetAndStoreTokens(this.HttpContext).RequestToken ?? string.Empty));
     }
 
+    /// <summary>
+    /// Converts an already validated platform OIDC access token into the same local cookie session
+    /// used by the rest of the API. The JWT was validated and mapped to a local account by the
+    /// PlatformOidc scheme; the SPA can then use the cookie and CSRF contract unchanged.
+    /// </summary>
+    [HttpPost("oidc/session")]
+    [Authorize(
+        Policy = AuthorizationPolicies.Authenticated,
+        AuthenticationSchemes = PlatformOidcDefaults.SchemeName)]
+    [ValidateAntiForgeryToken]
+    [EnableRateLimiting("auth")]
+    [ProducesResponseType(typeof(ApiSessionView), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status401Unauthorized)]
+    public async Task<IActionResult> OidcSession()
+    {
+        if (this.User.Identity?.IsAuthenticated != true)
+        {
+            return this.GenericUnauthorized();
+        }
+
+        await this.HttpContext.SignInAsync(
+            CookieAuthenticationDefaults.AuthenticationScheme,
+            this.User,
+            new AuthenticationProperties { IsPersistent = false });
+        this.HttpContext.User = this.User;
+
+        return this.Ok(ApiV1SessionController.BuildSession(this.HttpContext, this.antiforgery));
+    }
+
     private IActionResult GenericUnauthorized()
     {
         var problem = new ProblemDetails

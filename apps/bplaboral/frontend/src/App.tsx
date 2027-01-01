@@ -11,6 +11,7 @@ import {
 } from "./pages/DomainPages";
 import { AccessDeniedPage } from "./pages/AccessDeniedPage";
 import { NotFoundPage } from "./pages/NotFoundPage";
+import { OidcCallbackPage } from "./pages/OidcCallbackPage";
 import { PrivacyPage } from "./pages/PrivacyPage";
 import { ReferenceDataPage } from "./pages/ReferenceDataPage";
 import { RegisterPage } from "./pages/RegisterPage";
@@ -28,6 +29,7 @@ export function App() {
           <Route path="/" element={<DashboardPage />} />
           <Route path="/panel" element={<DashboardPage />} />
           <Route path="/sesion" element={<SignInPage />} />
+          <Route path="/auth/callback" element={<OidcCallbackPage />} />
           {/* R-ACC: trial self-registration, reached from the session screen. */}
           <Route path="/registro" element={<RegisterPage />} />
           <Route path="/tenant" element={<TenantContextPage />} />

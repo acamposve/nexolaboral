@@ -2,7 +2,7 @@ import { render, screen, waitFor } from "@testing-library/react";
 import { http, HttpResponse } from "msw";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import { App } from "./App";
 import { server } from "./test/mocks/server";
@@ -35,6 +35,19 @@ describe("App shell (F1)", () => {
     expect(emailInput).toBeRequired();
     expect(credentialInput).toHaveAttribute("type", "password");
     expect(screen.getByRole("button", { name: "Ingresar" })).toBeInTheDocument();
+  });
+
+  it("offers platform sign-in when OIDC settings are present", () => {
+    vi.stubEnv("VITE_OIDC_AUTHORITY", "https://identity.example.test");
+    vi.stubEnv("VITE_OIDC_CLIENT_ID", "bplaboral-web");
+    vi.stubEnv("VITE_OIDC_REDIRECT_URI", "https://stage.example.test/bplaboral/app/auth/callback");
+    try {
+      renderApp("/sesion");
+
+      expect(screen.getByRole("button", { name: "Ingresar con NexoLaboral" })).toBeInTheDocument();
+    } finally {
+      vi.unstubAllEnvs();
+    }
   });
 
   it("renders no inline scripts or inline event handlers (script-src 'self')", () => {

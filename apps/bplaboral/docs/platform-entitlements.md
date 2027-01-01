@@ -163,7 +163,7 @@ if (!decision.Allowed)
   `IgnoreQueryFilters`; cross-tenant insert raises SQLSTATE `42501` and cross-tenant update affects
   zero rows; platform-admin context sees all through the same role; anonymous sees nothing; the
   ephemeral role is not superuser, not BYPASSRLS and owns no table.
-- Migration tests were updated for the new migration (37 applied) and still verify rollback,
+- Migration tests were updated for the new migration (38 applied) and still verify rollback,
   re-apply and idempotent deployment.
 - Existing tenant-isolation and service tests run as before; their default test context was made
   explicitly platform-admin so the new RLS does not hide test fixtures.

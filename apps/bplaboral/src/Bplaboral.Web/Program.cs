@@ -1,5 +1,3 @@
-using System.Net;
-
 using Bplaboral.ServiceDefaults;
 using Bplaboral.Web.Configuration;
 using Bplaboral.Web.Routing;
@@ -45,24 +43,17 @@ builder.Services.AddBplaboralPlatformEntitlements(builder.Configuration);
 // Slice 1 baseline: cookie authentication, default deny, tenant claims, antiforgery,
 // secure cookies/session and access to the current tenant context.
 builder.Services.AddBplaboralSecurity(builder.Environment, builder.Configuration);
+builder.Services.AddBplaboralPlatformOidc(builder.Configuration);
 builder.Services.AddBplaboralRuntimeValidation(builder.Configuration, builder.Environment);
 
-// The test Droplet terminates local TLS on a loopback reverse proxy. Trust X-Forwarded-*
-// only from loopback proxy addresses: clear the broader framework defaults, allow exactly
-// the two loopback addresses, and accept a single forwarding hop. X-Forwarded-Host is not
-// trusted. This lets Request.IsHttps reflect the proxy's X-Forwarded-Proto without letting
-// arbitrary clients spoof the scheme.
+// The local TLS probe terminates on loopback and the shared stage edge is a Docker proxy.
+// Loopback is always trusted; Web:KnownProxies / Web:KnownNetworks add the explicit stage
+// addresses only. X-Forwarded-Host is not trusted and a request can cross one forwarding hop.
 builder.Services.Configure<ForwardedHeadersOptions>(options =>
-{
-    options.ForwardedHeaders = ForwardedHeaders.XForwardedFor | ForwardedHeaders.XForwardedProto;
-    options.ForwardLimit = 1;
-    options.KnownIPNetworks.Clear();
-    options.KnownProxies.Clear();
-    options.KnownProxies.Add(IPAddress.Loopback);
-    options.KnownProxies.Add(IPAddress.IPv6Loopback);
-});
+    ForwardedHeadersConfiguration.Configure(options, builder.Configuration));
 
 var app = builder.Build();
+string pathBase = WebPathBase.Normalize(app.Configuration[WebPathBase.ConfigurationKey]);
 
 // Sanitized error handling in every environment: no exception text, SQL, or stack trace is
 // returned to the client, and the handler cannot itself fail by re-executing a page.
@@ -75,6 +66,10 @@ app.UseExceptionHandler(errorApp => errorApp.Run(async context =>
 }));
 // Must run before the HTTPS redirection and anything else that relies on Request.IsHttps.
 app.UseForwardedHeaders();
+if (pathBase.Length > 0)
+{
+    app.UsePathBase(pathBase);
+}
 app.UseBplaboralSecurityHeaders();
 app.UseStatusCodePages(async statusContext =>
 {

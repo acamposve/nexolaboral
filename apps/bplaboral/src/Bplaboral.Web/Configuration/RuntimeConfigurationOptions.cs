@@ -17,6 +17,10 @@ public sealed class RuntimeConfigurationOptions
 
     public string? TelemetryOtlpEndpoint { get; set; }
 
+    public bool TelemetryRequired { get; set; }
+
+    public bool AuditRequired { get; set; }
+
     public string? CookieSecurePolicy { get; set; }
 
     public bool RequireHttps { get; set; }

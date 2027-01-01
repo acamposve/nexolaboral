@@ -86,6 +86,9 @@ public static class SecurityServiceCollectionExtensions
             {
                 options.Cookie.Name = cookiePrefix + "bplaboral.auth";
                 options.Cookie.HttpOnly = true;
+                // __Host- cookies require Path=/. Under a public path base the request path is
+                // /bplaboral/..., so the cookie must still be scoped to the origin root.
+                options.Cookie.Path = "/";
                 options.Cookie.SecurePolicy = cookieSecurePolicy;
                 options.Cookie.SameSite = SameSiteMode.Lax;
                 options.SlidingExpiration = false;
@@ -170,6 +173,7 @@ public static class SecurityServiceCollectionExtensions
             options.HeaderName = "X-CSRF-TOKEN";
             options.Cookie.Name = cookiePrefix + "bplaboral.af";
             options.Cookie.HttpOnly = true;
+            options.Cookie.Path = "/";
             options.Cookie.SecurePolicy = cookieSecurePolicy;
             options.Cookie.SameSite = SameSiteMode.Strict;
         });

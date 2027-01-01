@@ -10,9 +10,9 @@ namespace Bplaboral.Infrastructure.Content;
 /// </summary>
 public sealed class DocumentStorageOptions
 {
-    public const string SectionName = "Storage";
+    public const string SectionName = "Storage:Documents";
 
-    public const string RootPathKey = "DocumentsRoot";
+    public const string RootPathKey = "Root";
 
     public const string MaxFileSizeKey = "MaxFileSizeBytes";
 
