@@ -57,6 +57,17 @@
 		}
 	}
 
+	# Avila is an API-only service. The public prefix is preserved because the application uses
+	# Web:PathBase=/avila, so its own routing, session-cookie scope and health endpoints stay under
+	# /avila without rewriting paths at the edge.
+	redir /avila /avila/ 308
+
+	handle /avila/* {
+		reverse_proxy avila-api:8080 {
+			header_down -Server
+		}
+	}
+
 	@admin path /v1/admin*
 	handle @admin {
 		@admin_denied {

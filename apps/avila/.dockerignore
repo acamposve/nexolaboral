@@ -1,0 +1,15 @@
+.git
+.gitignore
+.gitleaks.toml
+AGENTS.md
+CONTRIBUTING.md
+README.md
+**/bin
+**/obj
+tests
+docs
+scripts
+tasks
+backlog
+ops
+*.log

@@ -1,0 +1,213 @@
+name: Avila deploy staging
+
+# Manual, gated deployment of apps/avila to nexolaboral-stage.
+# A merge to main never deploys by itself; an operator dispatches this workflow with confirm=deploy.
+# The workflow builds the image, applies the 43 EF migrations and explicit grants with the one-shot
+# migrator, starts the API and verifies the public route. It shares the deploy-staging lock with
+# platform, Convenciones and BPlaboral because all of them touch the shared nexolaboral-stage host.
+
+on:
+  workflow_dispatch:
+    inputs:
+      confirm:
+        description: 'Type deploy to confirm the staging deployment'
+        required: true
+        type: string
+
+permissions:
+  contents: read
+  packages: write
+
+concurrency:
+  group: deploy-staging
+  cancel-in-progress: false
+
+defaults:
+  run:
+    working-directory: apps/avila
+
+jobs:
+  deploy:
+    name: Build, migrate and deploy
+    if: github.ref == 'refs/heads/main' && github.event.inputs.confirm == 'deploy'
+    runs-on: ubuntu-latest
+    environment: staging
+    timeout-minutes: 40
+
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Log in to GHCR
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Build and push the Avila image
+        env:
+          NUGET_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          image="ghcr.io/${GITHUB_REPOSITORY,,}/avila:${GITHUB_SHA}"
+          # The token rides as a BuildKit secret: mounted only during the restore RUN, never in
+          # an image layer or build cache. GITHUB_TOKEN has packages: read for the NuGet feed.
+          docker build --file Dockerfile --tag "$image" \
+            --secret id=nuget_token,env=NUGET_TOKEN .
+          pushed=0
+          for attempt in 1 2 3; do
+            if docker push "$image"; then pushed=1; break; fi
+            echo "push failed (attempt $attempt); retrying"
+            sleep 15
+          done
+          test "$pushed" = 1
+          printf 'AVILA_IMAGE=%s\n' "$image" >> "$GITHUB_ENV"
+
+      - name: Configure SSH
+        id: configure_ssh
+        run: |
+          set -euo pipefail
+          mkdir -p ~/.ssh
+          printf '%s\n' "${{ secrets.SSH_PRIVATE_KEY }}" > ~/.ssh/id_ed25519
+          chmod 600 ~/.ssh/id_ed25519
+          printf '%s\n' "${{ secrets.SSH_KNOWN_HOSTS }}" > ~/.ssh/known_hosts
+          chmod 600 ~/.ssh/known_hosts
+
+      - name: Write the environment files
+        env:
+          APP_DB_CONNECTION: ${{ secrets.AVILA_APP_DB_CONNECTION }}
+          IDENTITY_DB_CONNECTION: ${{ secrets.AVILA_IDENTITY_DB_CONNECTION }}
+          MIGRATOR_DB_CONNECTION: ${{ secrets.AVILA_MIGRATOR_DB_CONNECTION }}
+          MFA_SECRET_KEY: ${{ secrets.AVILA_MFA_SECRET_KEY }}
+          KNOWN_PROXIES: ${{ vars.AVILA_KNOWN_PROXIES }}
+        run: |
+          set -euo pipefail
+          : "${APP_DB_CONNECTION:?AVILA_APP_DB_CONNECTION is required}"
+          : "${IDENTITY_DB_CONNECTION:?AVILA_IDENTITY_DB_CONNECTION is required}"
+          : "${MIGRATOR_DB_CONNECTION:?AVILA_MIGRATOR_DB_CONNECTION is required}"
+          : "${MFA_SECRET_KEY:?AVILA_MFA_SECRET_KEY is required}"
+          : "${KNOWN_PROXIES:?AVILA_KNOWN_PROXIES is required}"
+          : "${AVILA_IMAGE:?AVILA_IMAGE is required}"
+          umask 077
+          {
+            printf 'AVILA_IMAGE=%s\n' "$AVILA_IMAGE"
+            printf 'ConnectionStrings__Avila=%s\n' "$APP_DB_CONNECTION"
+            printf 'ConnectionStrings__Identity=%s\n' "$IDENTITY_DB_CONNECTION"
+            printf 'Identity__MfaSecretKey=%s\n' "$MFA_SECRET_KEY"
+            printf 'ASPNETCORE_ENVIRONMENT=Staging\n'
+            printf 'ASPNETCORE_URLS=http://+:8080\n'
+            printf 'Web__PathBase=/avila\n'
+            printf 'Web__KnownProxies=%s\n' "$KNOWN_PROXIES"
+            printf 'Platform__Entitlements__Enabled=false\n'
+          } > .env
+          {
+            printf 'AVILA_MIGRATOR_CONNECTION=%s\n' "$MIGRATOR_DB_CONNECTION"
+            printf 'AVILA_GRANTS_SQL_PATH=/app/ops/postgres/grants.sql\n'
+          } > .migrator.env
+          chmod 600 .env .migrator.env
+
+      - name: Validate rendered Compose
+        run: |
+          set -euo pipefail
+          docker compose --project-directory . -f deploy/docker-compose.yml --profile tools config --quiet
+
+      - name: Keep the previous environment for rollback
+        run: |
+          ssh "${{ vars.SSH_USER }}@${{ vars.SSH_HOST }}" \
+            'mkdir -p /opt/avila && cd /opt/avila && if [ -f .env ]; then cp .env .env.previous; fi && if [ -f .migrator.env ]; then cp .migrator.env .migrator.env.previous; fi && if [ -f docker-compose.yml ]; then cp docker-compose.yml docker-compose.previous.yml; fi'
+
+      - name: Upload compose and environment
+        run: |
+          set -euo pipefail
+          scp deploy/docker-compose.yml .env .migrator.env \
+            "${{ vars.SSH_USER }}@${{ vars.SSH_HOST }}:/opt/avila/"
+          ssh "${{ vars.SSH_USER }}@${{ vars.SSH_HOST }}" \
+            'chmod 600 /opt/avila/.env /opt/avila/.migrator.env'
+
+      - name: Log in to GHCR on the droplet
+        run: |
+          printf '%s' "${{ secrets.GITHUB_TOKEN }}" | \
+            ssh "${{ vars.SSH_USER }}@${{ vars.SSH_HOST }}" \
+              'docker login ghcr.io --username "${{ github.actor }}" --password-stdin'
+
+      - name: Migrate and start
+        env:
+          PUBLIC_BASE_URL: ${{ vars.AVILA_PUBLIC_BASE_URL }}
+        run: |
+          set -euo pipefail
+          : "${PUBLIC_BASE_URL:?AVILA_PUBLIC_BASE_URL is required}"
+          PUBLIC_BASE_URL="${PUBLIC_BASE_URL%/}"
+          # The remote script is read by `bash -s`; the migrator's stdin is redirected with /dev/null
+          # so Docker Compose cannot consume the remaining commands from the heredoc.
+          # shellcheck disable=SC2029
+          ssh "${{ vars.SSH_USER }}@${{ vars.SSH_HOST }}" \
+            "PUBLIC_BASE_URL='$PUBLIC_BASE_URL' bash -s" <<'REMOTE'
+          set -euo pipefail
+          cd /opt/avila
+          # A newly pushed GHCR tag can briefly return "not found" while the registry propagates it.
+          for attempt in 1 2 3; do
+            if docker compose pull -q; then
+              break
+            fi
+            if [ "$attempt" -eq 3 ]; then
+              echo "docker compose pull failed after 3 attempts" >&2
+              exit 1
+            fi
+            echo "docker compose pull failed (attempt $attempt); retrying"
+            sleep 15
+          done
+          docker compose --profile tools run --rm --no-deps migrator < /dev/null
+          docker compose up -d --remove-orphans
+          for _ in $(seq 1 60); do
+            if curl -fsS "$PUBLIC_BASE_URL/health/ready" >/dev/null; then
+              exit 0
+            fi
+            sleep 2
+          done
+          echo "readiness did not become available"
+          exit 1
+          REMOTE
+
+      - name: Verify over the public address
+        env:
+          PUBLIC_BASE_URL: ${{ vars.AVILA_PUBLIC_BASE_URL }}
+        run: |
+          set -euo pipefail
+          : "${PUBLIC_BASE_URL:?AVILA_PUBLIC_BASE_URL is required}"
+          base="${PUBLIC_BASE_URL%/}"
+          platform="${base%/avila}"
+          for path in "$base" "$base/"; do
+            result="$(curl -sS -o /dev/null -w '%{http_code} %{redirect_url}' --max-time 10 "$path")"
+            status="${result%% *}"
+            location="${result#* }"
+            if [ "$path" = "$base" ]; then
+              if [ "$status" != "308" ] || [ "$location" != "$base/" ]; then
+                echo "unexpected redirect for $path: status=$status location=$location"
+                exit 1
+              fi
+            elif [ "$status" != "200" ]; then
+              echo "unexpected status for $path: $status"
+              exit 1
+            fi
+          done
+          curl -fsS --max-time 10 "$base/health/ready" >/dev/null
+          # The platform and the other application routes must remain untouched by this deployment.
+          curl -fsS --max-time 10 "$platform/health" >/dev/null
+          curl -fsS --max-time 10 "$platform/convenciones/" >/dev/null
+          curl -fsS --max-time 10 "$platform/bplaboral/app/" >/dev/null
+          echo "public Avila route, readiness, platform, Convenciones and BPlaboral OK"
+
+      - name: Roll back on failure
+        if: failure() && steps.configure_ssh.outcome == 'success'
+        run: |
+          ssh "${{ vars.SSH_USER }}@${{ vars.SSH_HOST }}" 'bash -s' <<'REMOTE'
+          set -euo pipefail
+          if [ ! -d /opt/avila ]; then
+            exit 0
+          fi
+          cd /opt/avila
+          if [ -f .env.previous ]; then mv .env.previous .env; fi
+          if [ -f .migrator.env.previous ]; then mv .migrator.env.previous .migrator.env; fi
+          if [ -f docker-compose.previous.yml ]; then mv docker-compose.previous.yml docker-compose.yml; fi
+          if [ -f .env ]; then docker compose up -d --remove-orphans; fi
+          REMOTE

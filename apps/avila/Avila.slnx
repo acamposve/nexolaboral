@@ -2,6 +2,7 @@
   <Folder Name="/src/">
     <Project Path="src/Avila.Api/Avila.Api.csproj" />
     <Project Path="src/Avila.Application/Avila.Application.csproj" />
+    <Project Path="src/Avila.Migrator/Avila.Migrator.csproj" />
     <Project Path="src/Avila.Platform/Avila.Platform.csproj" />
     <Project Path="src/Avila.SharedKernel/Avila.SharedKernel.csproj" />
     <Project Path="src/Avila.Spike/Avila.Spike.csproj" />
