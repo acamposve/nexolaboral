@@ -1,8 +1,8 @@
 # Platform OIDC, public path base and staging runtime
 
 This document records the application-side contract for running BPlaboral behind the shared
-`nexolaboral-stage` edge. It is the PR 1 preparation: no container, Caddy route or deployment
-workflow is included here.
+`nexolaboral-stage` edge. The container, Caddy route and deployment workflow live in
+[`deploy/README.md`](../deploy/README.md).
 
 ## Public path base
 

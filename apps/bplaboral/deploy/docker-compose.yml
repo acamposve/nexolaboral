@@ -1,0 +1,58 @@
+name: bplaboral
+
+# Single image, no published ports. The shared platform edge terminates TLS and reaches
+# `bplaboral-web:8080` over the external `nexolaboral-stage_platform-edge` network. The API reaches
+# `platform-postgres` over the external `nexolaboral-stage_platform-internal` network.
+
+services:
+  bplaboral-web:
+    image: ${BPLABORAL_IMAGE:?BPLABORAL_IMAGE is required}
+    env_file: [.env]
+    restart: unless-stopped
+    expose:
+      - "8080"
+    read_only: true
+    tmpfs:
+      - /tmp
+    volumes:
+      - bplaboral_keys:/var/lib/bplaboral/keys
+      - bplaboral_documents_data:/var/lib/bplaboral/documents
+    security_opt:
+      - no-new-privileges:true
+    healthcheck:
+      test: ["CMD-SHELL", "bash -c 'exec 3<>/dev/tcp/127.0.0.1/8080'"]
+      interval: 10s
+      timeout: 3s
+      retries: 10
+      start_period: 15s
+    networks:
+      - platform-internal
+      - platform-edge
+
+  # One-shot EF migration job. It is never started by `up`; the deploy workflow runs it before
+  # recreating the web container and redirects stdin so Compose cannot consume the remote heredoc.
+  migrator:
+    image: ${BPLABORAL_IMAGE:?BPLABORAL_IMAGE is required}
+    entrypoint: ["dotnet", "Bplaboral.Migrator.dll"]
+    env_file: [.migrator.env]
+    profiles: ["tools"]
+    restart: "no"
+    read_only: true
+    tmpfs:
+      - /tmp
+    security_opt:
+      - no-new-privileges:true
+    networks:
+      - platform-internal
+
+volumes:
+  bplaboral_keys:
+  bplaboral_documents_data:
+
+networks:
+  platform-internal:
+    external: true
+    name: nexolaboral-stage_platform-internal
+  platform-edge:
+    external: true
+    name: nexolaboral-stage_platform-edge

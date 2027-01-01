@@ -44,6 +44,19 @@
 		}
 	}
 
+	# BPlaboral is a single ASP.NET Core service serving both the API and the SPA. The public
+	# prefix is preserved: Web:PathBase=/bplaboral strips it inside the application, so all
+	# server-generated redirects keep the public /bplaboral prefix. The SPA itself remains
+	# mounted at /bplaboral/app/.
+	redir /bplaboral /bplaboral/app/ 308
+	redir /bplaboral/ /bplaboral/app/ 308
+
+	handle /bplaboral/* {
+		reverse_proxy bplaboral-web:8080 {
+			header_down -Server
+		}
+	}
+
 	@admin path /v1/admin*
 	handle @admin {
 		@admin_denied {

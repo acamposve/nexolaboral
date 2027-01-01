@@ -8,12 +8,14 @@ on:
     paths:
       - 'apps/bplaboral/**'
       - '.github/workflows/bplaboral-frontend-browser.yml'
+      - '.github/workflows/bplaboral-deploy.yml'
   pull_request:
     branches:
       - main
     paths:
       - 'apps/bplaboral/**'
       - '.github/workflows/bplaboral-frontend-browser.yml'
+      - '.github/workflows/bplaboral-deploy.yml'
 
 permissions:
   contents: read
